@@ -63,7 +63,8 @@ class ServerVoice(private val settings: Settings) {
         fun at(i: Int): String?
     }
 
-    data class VoiceInfo(val id: String, val name: String)
+    /** Голос полки; [lively] - есть ли у него второй образец «живее» (у синтеза Яндекса нет). */
+    data class VoiceInfo(val id: String, val name: String, val lively: Boolean = false)
 
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder()
@@ -110,7 +111,9 @@ class ServerVoice(private val settings: Settings) {
                 val o = JSONObject(r.body?.string().orEmpty())
                 val arr = o.optJSONArray("voices") ?: JSONArray()
                 (0 until arr.length()).map { arr.getJSONObject(it) }
-                    .map { VoiceInfo(it.optString("id"), it.optString("имя", it.optString("id"))) } to
+                    .map {
+                        VoiceInfo(it.optString("id"), it.optString("имя", it.optString("id")), it.optBoolean("живее"))
+                    } to
                     o.optString("default")
             }
         }.getOrDefault(emptyList<VoiceInfo>() to "")
@@ -122,7 +125,8 @@ class ServerVoice(private val settings: Settings) {
         if (!available(p)) return
         Thread {
             runCatching {
-                http.newCall(request("/warm", p, JSONObject().put("voice", p.ttsServerVoice))).execute().close()
+                val body = JSONObject().put("voice", p.ttsServerVoice).put("lively", p.ttsServerLively)
+                http.newCall(request("/warm", p, body)).execute().close()
             }
         }.apply { isDaemon = true }.start()
     }
@@ -223,6 +227,7 @@ class ServerVoice(private val settings: Settings) {
             val (first, last0) = batch(maxItems = 3, maxChars = 1200)
             val startBody = JSONObject().put("items", first).put("final", last0)
             if (p.ttsServerVoice.isNotBlank()) startBody.put("voice", p.ttsServerVoice)
+            startBody.put("lively", p.ttsServerLively)
             try {
                 http.newCall(request("/start", p, startBody)).execute().use { r ->
                     val body = r.body?.string().orEmpty()

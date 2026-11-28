@@ -189,6 +189,10 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         // (Авраам); адрес двери - пусто: из адреса облака книг (books. → knigi.).
         val ttsServer: Boolean = true,
         val ttsServerVoice: String = "",
+        // Интонация голоса сервера (28.11.2026): у чтеца на полке два образца -
+        // обычный и «живее» (тот же голос, рассказ с живым движением тона).
+        // Саша: «Базовый будет Авраам живее» - поэтому по умолчанию живее.
+        val ttsServerLively: Boolean = true,
         val ttsServerUrl: String = "",
         // Советник в каталоге: кто отвечает, с каким усилием, ходить ли в интернет.
         val adviseModel: String = MODEL_OPUS,
@@ -330,6 +334,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 ttsVoice = p[KEY_TTS_VOICE] ?: "",
                 ttsServer = p[KEY_TTS_SERVER] ?: true,
                 ttsServerVoice = p[KEY_TTS_SERVER_VOICE] ?: "",
+                ttsServerLively = p[KEY_TTS_SERVER_LIVELY] ?: true,
                 ttsServerUrl = p[KEY_TTS_SERVER_URL] ?: "",
                 adviseModel = p[KEY_ADVISE_MODEL]?.takeIf { it in MODELS } ?: MODEL_OPUS,
                 adviseEffort = p[KEY_ADVISE_EFFORT]?.takeIf { it in EFFORTS } ?: "",
@@ -528,6 +533,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setTtsVoice(v: String) = edit { it[KEY_TTS_VOICE] = v }
     suspend fun setTtsServer(v: Boolean) = edit { it[KEY_TTS_SERVER] = v }
     suspend fun setTtsServerVoice(v: String) = edit { it[KEY_TTS_SERVER_VOICE] = v }
+    suspend fun setTtsServerLively(v: Boolean) = edit { it[KEY_TTS_SERVER_LIVELY] = v }
     suspend fun setTtsServerUrl(v: String) = edit { it[KEY_TTS_SERVER_URL] = v.trim() }
     suspend fun setAdviseModel(v: String) = edit { if (v in MODELS) it[KEY_ADVISE_MODEL] = v }
     suspend fun setAdviseEffort(v: String) = edit { if (v in EFFORTS) it[KEY_ADVISE_EFFORT] = v }
@@ -1008,6 +1014,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         private val KEY_TTS_VOICE = stringPreferencesKey("tts_voice")
         private val KEY_TTS_SERVER = booleanPreferencesKey("tts_server")
         private val KEY_TTS_SERVER_VOICE = stringPreferencesKey("tts_server_voice")
+        private val KEY_TTS_SERVER_LIVELY = booleanPreferencesKey("tts_server_lively")
         private val KEY_TTS_SERVER_URL = stringPreferencesKey("tts_server_url")
         private val KEY_ADVISE_MODEL = stringPreferencesKey("advise_model_55")
         private val KEY_ADVISE_EFFORT = stringPreferencesKey("advise_effort")

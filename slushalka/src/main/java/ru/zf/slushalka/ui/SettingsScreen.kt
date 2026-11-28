@@ -641,9 +641,9 @@ private fun ServerVoiceSettings(app: SlushalkaApp, prefs: Settings.Prefs) {
             "Сервер не ответил: голоса покажутся, когда он будет на связи.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        else -> {
             val chosen = prefs.ttsServerVoice.ifBlank { defaultId }
-            voices!!.forEach { v ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { voices!!.forEach { v ->
                 FilterChip(
                     selected = chosen == v.id,
                     onClick = {
@@ -658,7 +658,8 @@ private fun ServerVoiceSettings(app: SlushalkaApp, prefs: Settings.Prefs) {
                     },
                     label = { Text(v.name) },
                 )
-            }
+            } }
+            LivelyChoice(app, prefs, voices!!.firstOrNull { it.id == chosen })
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -674,6 +675,41 @@ private fun ServerVoiceSettings(app: SlushalkaApp, prefs: Settings.Prefs) {
         placeholder = { Text("пусто - рядом с библиотекой") },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
+    )
+}
+
+/**
+ * Интонация голоса сервера (28.11.2026): стандартная или «живее». У каждого
+ * чтеца на полке два образца - CosyVoice копирует манеру образца, и обычный
+ * у Авраама вырезан из лекции, поэтому читал всё одной интонацией. Выбор общий
+ * для всех голосов; у голоса без второго образца (синтез Яндекса: у него
+ * 13 секунд записи) - только стандартная.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LivelyChoice(app: SlushalkaApp, prefs: Settings.Prefs, voice: ru.zf.slushalka.speech.ServerVoice.VoiceInfo?) {
+    val scope = rememberCoroutineScope()
+    val can = voice?.lively ?: true
+    val lively = prefs.ttsServerLively && can
+    fun choose(v: Boolean) {
+        if (v == prefs.ttsServerLively) return
+        scope.launch {
+            app.settings.setTtsServerLively(v)
+            kotlinx.coroutines.withTimeoutOrNull(2000) { app.settings.flow.first { it.ttsServerLively == v } }
+            app.readAloud.serverVoiceChanged()
+        }
+    }
+    Text("Интонация", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // у голоса без второго образца оба выключены: нажатие «Стандартной» здесь
+        // молча сменило бы общий выбор и для остальных голосов
+        FilterChip(selected = !lively, onClick = { choose(false) }, enabled = can, label = { Text("Стандартная") })
+        FilterChip(selected = lively, onClick = { choose(true) }, enabled = can, label = { Text("Живее") })
+    }
+    Note(
+        if (can) "«Живее» - тот же чтец, но образец голоса взят из живого рассказа, а не ровного места: " +
+            "интонация движется, ударения ярче, без восклицаний. Выбор - для всех голосов."
+        else "У голоса «${voice?.name}» одна интонация: второго образца нет."
     )
 }
 
