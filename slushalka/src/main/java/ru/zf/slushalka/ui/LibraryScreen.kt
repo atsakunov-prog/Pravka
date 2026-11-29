@@ -480,6 +480,8 @@ fun LibraryScreen(
 
     // На деревянных полках верх - карниз шкафа, а не чёрная панель (30.11.2026).
     val barMod = if (wood) Modifier.woodCrown() else Modifier
+    // На главной через карниз идёт цепь люстры - от самого верха экрана.
+    val homeBarMod = if (wood) Modifier.woodCrown(chain = true) else Modifier
     val barColors = if (wood) {
         androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
@@ -542,7 +544,7 @@ fun LibraryScreen(
                     },
                 )
                 else -> TopAppBar(
-                    modifier = barMod,
+                    modifier = homeBarMod,
                     colors = barColors,
                     title = { Text("Слушалка") },
                     actions = {
@@ -738,6 +740,7 @@ fun LibraryScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    Box(Modifier.fillMaxSize()) {
                     androidx.compose.runtime.CompositionLocalProvider(
                         androidx.compose.material3.LocalContentColor provides if (wood) WoodScheme.onSurface else MaterialTheme.colorScheme.onSurface,
                     ) {
@@ -745,8 +748,6 @@ fun LibraryScreen(
                         Modifier.fillMaxSize().then(if (wood) Modifier.woodBackground(lamp = true) else Modifier),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
-                        // Люстра над шкафом - поверх витрины под ней (30.11.2026).
-                        if (wood) item(key = "lamp") { Chandelier(Modifier.zIndex(1f)) }
                         item(key = "updates") { Box(Modifier.padding(horizontal = 16.dp)) { UpdateBlock(app, update, transfer) } }
 
                         // ------------------------------------ читаю (стопкой, как в Б - 29.11.2026)
@@ -855,6 +856,11 @@ fun LibraryScreen(
                             }
                         }
                     }
+                    }
+                    // Люстра висит над шкафом и не уезжает: полки прокручиваются под
+                    // ней (30.11.2026, владелец: «повесить выше, к самому верху экрана,
+                    // и висеть над всем, что прокручивается»).
+                    if (wood) Chandelier(Modifier.align(Alignment.TopCenter))
                     }
                 }
             }
