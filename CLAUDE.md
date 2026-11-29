@@ -288,6 +288,7 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `SpineGrid`; на доске книга стоит — `WoodRow`, `RECESS`, `onShelf`;
     камера полки `ShelfCam` — одна точка схода; текстуры владельца —
     `ShelfTex.kt` (`ShelfTex`, `PerspTex`, `rememberBinding`, `rememberCover`),
+    серия на дереве — стопкой `SeriesPile`,
     нарезка `tools/shelf_textures.py`;
     вещи между книгами — `ShelfDecor.kt`, картинки `decor_<вещь>_<n>`) —
     `ShelfBooks.kt`), **карточка книги**

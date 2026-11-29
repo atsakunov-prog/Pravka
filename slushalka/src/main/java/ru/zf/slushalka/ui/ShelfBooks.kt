@@ -468,40 +468,212 @@ private fun BookCover(app: SlushalkaApp, book: Book, bmp: android.graphics.Bitma
     }
 }
 
-/** Серия на полке без подписи (дерево): три книги веером и число - той же высоты, что книга. */
+/** Сколько книг серии лежит в стопке на полке; сколько их всего - на бирке. */
+private const val PILE_MAX = 7
+
+/** Лежащие книги - толще настоящих во столько же раз, что стоящие: одна физика на полку. */
+private const val PILE_GAIN = THICK_GAIN
+
+/** Книга в стопке: длина (её рост), глубина (ширина обложки), толщина, сдвиг вбок - в dp. */
+private class Lying(
+    val book: Book,
+    val len: Dp,
+    val depth: Dp,
+    var thick: Dp,
+    val dx: Dp,
+    val spine: Color,
+    val binding: Binding?,
+    val cover: PerspTex?,
+)
+
+/**
+ * Серия на деревянной полке - стопкой лежащих книг (30.11.2026, владелец:
+ * «серии книг должны быть стопками, там несколько книг должно быть»). Книги
+ * лежат корешками к нам, первая сверху; у каждой свой рост, толщина по
+ * страницам, цвет и переплёт её обложки, название на корешке, чуть неровно.
+ * Стопка - в перспективе камеры полки: ниже глаза сверху видна обложка
+ * верхней книги (и края нижних, если выступают), сбоку - обрез.
+ */
 @Composable
-internal fun StackBody(app: SlushalkaApp, books: List<Book>, eink: Boolean, modifier: Modifier = Modifier) {
+internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> Int, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         val w = maxWidth
-        val coverW = w * (1f - EDGE_SHARE)
-        val coverH = coverW / COVER_RATIO
-        Box(Modifier.width(w).height(markRoom(w) + coverH + BOOK_FOOT)) {
-            val shift = w * 0.07f
-            val bw = coverW - shift * 2
-            val shown = books.take(3)
-            shown.indices.reversed().forEach { i ->
-                Box(
-                    Modifier
-                        .offset(x = shift * i, y = markRoom(w) + (coverH - bw / COVER_RATIO) - shift * i * 0.35f)
-                        .width(bw)
-                        .height(bw / COVER_RATIO)
-                        .then(if (eink) Modifier.border(1.dp, Color.Black) else Modifier.drawBehind {
-                            drawRoundRect(Color.Black.copy(alpha = 0.22f), topLeft = Offset(2f, 3f), size = size, cornerRadius = CornerRadius(4f))
-                        })
-                        .clip(RoundedCornerShape(2.dp)),
-                ) { CoverTile(app, shown[i], Modifier.fillMaxSize()) }
+        val frontMax = w * (1f - EDGE_SHARE)
+        val tallest = frontMax / COVER_RATIO
+        val top = topRoom(w)
+        val cam = rememberShelfCam()
+        val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+        val pagesTex = rememberTex("book_pages", books.firstOrNull()?.id?.hashCode() ?: 0)
+        // Сверху вниз: первая книга серии - верхняя.
+        val pile = books.take(PILE_MAX).map { b ->
+            androidx.compose.runtime.key(b.id) {
+                val seed = abs(b.id.hashCode())
+                val bmp = rememberCover(app, b)
+                val aspect = (bmp?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: COVER_RATIO).coerceIn(0.55f, 1.0f)
+                val len = frontMax * (0.80f + 0.20f * (((seed / 13) % 101) / 100f))
+                val depth = len * aspect
+                val thick = ((3.5f + pages(b) / 32f).coerceIn(4f, 17f) * (depth.value / 85f)).dp * PILE_GAIN
+                val room = (frontMax - len) / 2
+                val dx = room + room * ((((seed / 7) % 21) - 10) / 10f) * 0.8f
+                val coverTex = androidx.compose.runtime.remember(bmp) { bmp?.let { PerspTex(it.asImageBitmap()) } }
+                Lying(b, len, depth, thick, dx, spineColor(app, b), rememberBinding(b), coverTex)
             }
-            Text(
-                "${books.size}",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = BOOK_FOOT + 4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF7A4A22))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+        }
+        // Стопка не выше самой высокой книги на полке.
+        val total = pile.fold(0.dp) { acc, l -> acc + l.thick }
+        val maxH = tallest * 0.92f
+        if (total > maxH) pile.forEach { it.thick = it.thick * (maxH / total) }
+        val bottom = top + tallest
+        // Верх каждой книги (dp от верха клетки): снизу вверх от последней.
+        val tops = FloatArray(pile.size)
+        run {
+            var y = bottom
+            for (i in pile.indices.reversed()) {
+                y -= pile[i].thick
+                tops[i] = y.value
+            }
+        }
+        Box(
+            Modifier
+                .width(w)
+                .height(top + tallest + BOOK_FOOT)
+                .onGloballyPositioned { origin.value = it.positionInWindow() },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                if (pile.isEmpty()) return@Canvas
+                val o = origin.value
+                fun back(p: Offset, d: Float): Offset {
+                    val b = cam.back(p + o, d) - o
+                    return if (b.y < 1f) Offset(b.x, 1f) else b
+                }
+                class Px(val l: Lying, val xl: Float, val xr: Float, val yt: Float, val yb: Float, val d: Float)
+                val px = pile.mapIndexed { i, l ->
+                    val xl = l.dx.toPx()
+                    val yt = tops[i].dp.toPx()
+                    Px(l, xl, xl + l.len.toPx(), yt, yt + l.thick.toPx(), l.depth.toPx())
+                }
+                // Тень нижней книги на доске.
+                px.last().let { b ->
+                    val fbl = Offset(b.xl, b.yb)
+                    val fbr = Offset(b.xr, b.yb)
+                    drawPath(quad(fbl, fbr, back(fbr, b.d) + Offset(3.dp.toPx(), 0f), back(fbl, b.d)), Color.Black.copy(alpha = 0.42f))
+                    drawRect(
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), startY = b.yb, endY = b.yb + BOOK_FOOT.toPx()),
+                        topLeft = Offset(b.xl, b.yb),
+                        size = Size(b.xr - b.xl, BOOK_FOOT.toPx()),
+                    )
+                }
+                // Порядок художника: ниже глаза верх и бока нижней книги закрывает
+                // верхняя - рисуем снизу вверх; выше глаза - наоборот.
+                val below = o.y + px.first().yt > cam.vp.y
+                val order = if (below) px.asReversed() else px
+                for (b in order) {
+                    val ftl = Offset(b.xl, b.yt)
+                    val ftr = Offset(b.xr, b.yt)
+                    val fbl = Offset(b.xl, b.yb)
+                    val fbr = Offset(b.xr, b.yb)
+                    val btl = back(ftl, b.d)
+                    val btr = back(ftr, b.d)
+                    val bbl = back(fbl, b.d)
+                    val bbr = back(fbr, b.d)
+                    val board = androidx.compose.ui.graphics.lerp(b.l.spine, Color.Black, 0.3f)
+                    // Торец книги (голова или хвост): листы лежат - линии вдоль глубины.
+                    fun end(f0: Offset, f1: Offset, b1: Offset, b0: Offset, startX: Float, endX: Float) {
+                        val face = quad(f0, b0, b1, f1)
+                        val tex = pagesTex
+                        val seed = abs(b.l.book.id.hashCode())
+                        val sx = (seed % 401).toFloat()
+                        val sy = ((seed / 401) % 233).toFloat()
+                        if (tex != null && tex.map(sx, sy, sx + (b.yb - b.yt) * 1.1f, sy + b.d * 1.1f, f0, f1, b1, b0)) {
+                            drawPath(face, tex.brush)
+                        } else {
+                            drawPath(face, Color(0xFFE2D6BE))
+                        }
+                        drawPath(face, Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.32f)), startX = startX, endX = endX))
+                        // Крышки сверху и снизу, корешок спереди - цветом переплёта.
+                        drawLine(board, f0, b0, strokeWidth = 1.3.dp.toPx())
+                        drawLine(board, f1, b1, strokeWidth = 1.3.dp.toPx())
+                        drawLine(b.l.spine, f0, f1, strokeWidth = 2.dp.toPx())
+                    }
+                    if (btr.x > b.xr + 0.5f) end(ftr, fbr, bbr, btr, b.xr, btr.x)
+                    if (btl.x < b.xl - 0.5f) end(ftl, fbl, bbl, btl, b.xl, btl.x)
+                    // Верх - обложка лицом вверх, корешком к нам (голова слева).
+                    if (btl.y < b.yt - 0.5f) {
+                        val face = quad(ftl, btl, btr, ftr)
+                        val cov = b.l.cover
+                        if (cov != null && cov.map(0f, 0f, cov.width.toFloat(), cov.height.toFloat(), ftl, btl, btr, ftr)) {
+                            drawPath(face, cov.brush)
+                        } else {
+                            drawPath(face, board)
+                            b.l.binding?.let { drawPath(face, it.tex.brush) }
+                        }
+                        drawPath(face, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.30f)), startY = b.yt, endY = btl.y))
+                        drawLine(board, ftl, ftr, strokeWidth = 1.dp.toPx())
+                    }
+                }
+                // Корешки спереди - ближе всего к глазу, их ничто не закрывает.
+                for (b in px) {
+                    val tl = Offset(b.xl, b.yt)
+                    val sz = Size(b.xr - b.xl, b.yb - b.yt)
+                    drawRect(b.l.spine, topLeft = tl, size = sz)
+                    b.l.binding?.let { drawRect(it.tex.brush, topLeft = tl, size = sz) }
+                    // Корешок скруглён: верх и низ в тени, блик выше середины.
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.40f),
+                            0.30f to Color.White.copy(alpha = 0.14f),
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.45f),
+                            startY = b.yt, endY = b.yb,
+                        ),
+                        topLeft = tl,
+                        size = sz,
+                    )
+                    val dark = b.l.spine.luminance() < 0.42f
+                    val band = if (dark) Color(0xFFD9B66A).copy(alpha = 0.7f) else Color(0xFF4A3520).copy(alpha = 0.5f)
+                    val len = b.xr - b.xl
+                    for (k in listOf(0.05f, 0.07f, 0.93f, 0.95f)) {
+                        val x = b.xl + len * k
+                        drawLine(band, Offset(x, b.yt + 1.5f), Offset(x, b.yb - 1.5f), strokeWidth = 1.dp.toPx())
+                    }
+                }
+            }
+            // Названия на корешках - строкой, кегль по толщине.
+            pile.forEachIndexed { i, l ->
+                if (l.thick >= 9.dp) {
+                    val dark = l.spine.luminance() < 0.42f
+                    Box(
+                        Modifier
+                            .offset(x = l.dx + l.len * 0.11f, y = tops[i].dp)
+                            .width(l.len * 0.78f)
+                            .height(l.thick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            shownTitle(l.book.title),
+                            color = if (dark) Color(0xFFF3E9D6) else Color(0xFF231A12),
+                            fontSize = (l.thick.value * 0.42f).coerceIn(6f, 9f).sp,
+                            lineHeight = (l.thick.value * 0.5f).coerceIn(6.5f, 11f).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (books.size > 1) {
+                Text(
+                    "${books.size}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier
+                        .offset(x = frontMax - 18.dp, y = (tops.firstOrNull() ?: bottom.value).dp - 14.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF7A4A22))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }

@@ -436,7 +436,7 @@ fun LibraryScreen(
                     onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
                 )
             }
-            wood && cell is ShelfCell.Stack -> StackBody(app, cell.books, eink, mod.clickable { push("ser:" + cell.name) })
+            wood && cell is ShelfCell.Stack -> SeriesPile(app, cell.books, ::pagesFor, mod.clickable { push("ser:" + cell.name) })
             wood && cell is ShelfCell.Head -> WoodLabel(cell.title, cell.note.takeIf { it.isNotBlank() }, null, mod)
             else -> when (cell) {
             is ShelfCell.One -> {
