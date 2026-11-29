@@ -34,7 +34,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.setValue
@@ -1051,28 +1050,17 @@ internal fun Chandelier(modifier: Modifier = Modifier) {
     val candles = androidx.compose.runtime.remember { ShelfTex.get(ctx, "lamp_candles") }
     val img = candles ?: androidx.compose.runtime.remember { ShelfTex.get(ctx, "lamp_chandelier") } ?: return
     // Свечи дрожат: свечение чуть гуляет, неровно. У ламп - ровный свет.
-    val flicker = if (candles != null) {
-        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "candles")
-        t.animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.keyframes {
-                    durationMillis = 2300
-                    1f at 0
-                    0.86f at 260
-                    0.97f at 520
-                    0.9f at 900
-                    1f at 1250
-                    0.84f at 1500
-                    0.95f at 1900
-                    1f at 2300
-                },
-            ),
-            label = "flame",
-        )
-    } else {
-        null
+    // Шагами раз в 110-190 мс, а не каждый кадр: огонь и так дрожит рывками,
+    // а полка, открытая надолго, не гоняет перерисовку 60 раз в секунду.
+    val flicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    if (candles != null) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            val rnd = java.util.Random()
+            while (true) {
+                flicker.floatValue = 0.84f + rnd.nextFloat() * 0.16f
+                kotlinx.coroutines.delay(110L + rnd.nextInt(80))
+            }
+        }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val cw = (maxWidth * 0.36f).coerceIn(150.dp, 280.dp)
@@ -1080,7 +1068,7 @@ internal fun Chandelier(modifier: Modifier = Modifier) {
         Canvas(Modifier.align(Alignment.TopCenter).width(cw).height(ch)) {
             val w = size.width
             val h = size.height
-            val k = flicker?.value ?: 1f
+            val k = flicker.floatValue
             val c = Offset(w / 2, h * 0.45f)
             drawCircle(
                 Brush.radialGradient(
