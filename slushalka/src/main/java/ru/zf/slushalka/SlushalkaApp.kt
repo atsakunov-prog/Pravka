@@ -61,8 +61,6 @@ class SlushalkaApp : Application() {
     lateinit var razbor: ru.zf.slushalka.ask.RazborEngine; private set
     /** Озвучка книги нейросетью на сервере: заказ, статус, пометка «озвучено нейросетью». */
     lateinit var nightVoice: ru.zf.slushalka.data.NightVoice; private set
-    /** «Книга за 15 минут» - короткая запись с сервера мимо плеера книги. */
-    lateinit var clip: ru.zf.slushalka.player.ClipPlayer; private set
     lateinit var search: ru.zf.slushalka.ask.MeaningSearch; private set
     lateinit var talk: ru.zf.slushalka.ask.BookTalk; private set
     lateinit var speaker: Speaker; private set
@@ -119,7 +117,6 @@ class SlushalkaApp : Application() {
         search = ru.zf.slushalka.ask.MeaningSearch(claude, settings, askLog)
         talk = ru.zf.slushalka.ask.BookTalk(claude, settings, askLog)
         streaming = ru.zf.slushalka.player.Streaming(this, settings, cloud)
-        clip = ru.zf.slushalka.player.ClipPlayer(this, streaming, cloud, scope)
         player = PlayerHolder(this, settings, positions, journal, streaming) { bookId ->
             scope.launch { state.syncPush(bookId) }
         }

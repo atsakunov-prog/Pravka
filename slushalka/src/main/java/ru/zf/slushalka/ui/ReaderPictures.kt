@@ -268,8 +268,11 @@ internal fun PictureChip(
     val bmp = bitmap ?: return
     Row(
         modifier
+            // Непрозрачная, на бумаге и с каймой (29.11.2026, Ч5): полупрозрачная
+            // легла на строку текста, и слова просвечивали сквозь неё.
             .clip(RoundedCornerShape(10.dp))
-            .background(palette.fg.copy(alpha = 0.10f))
+            .background(palette.bg)
+            .border(0.8.dp, palette.fg.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
             .clickable(onClick = onOpen)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,

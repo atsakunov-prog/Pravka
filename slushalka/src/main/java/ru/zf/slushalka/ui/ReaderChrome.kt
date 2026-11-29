@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
@@ -600,16 +601,57 @@ fun BookProgress(
 /** Что умеет Claude из читалки - одним листом, а не россыпью кнопок на плашке. */
 data class ClaudeAction(val icon: ImageVector, val title: String, val hint: String, val run: () -> Unit)
 
+/**
+ * Лист «Спросить» (29.11.2026, Ч7): сверху строка вопроса и готовые вопросы по
+ * месту - как «Ask this Book» у Kindle; ниже короче: напомнить, обвести,
+ * поговорить. Раньше это было меню из семи строк, и до самого вопроса - два
+ * касания.
+ */
 @Composable
-fun ClaudeSheet(app: SlushalkaApp, actions: List<ClaudeAction>, onClose: () -> Unit) {
+fun ClaudeSheet(
+    app: SlushalkaApp,
+    /** Готовые вопросы по месту: «Кто такой Август?», «Что было в прошлой главе?». */
+    suggestions: List<String>,
+    /** Вопрос - в окно вопроса; null - открыть его пустым (там микрофон и настройки). */
+    onAsk: (String?) -> Unit,
+    actions: List<ClaudeAction>,
+    onClose: () -> Unit,
+) {
+    var question by remember { mutableStateOf("") }
     PaperSheet(
         app = app,
         onClose = onClose,
         icon = Glyphs.AutoAwesome,
-        title = "Claude",
-        subtitle = "Знает книгу до этой страницы - и не знает, что дальше",
+        title = "Спросить о книге",
+        subtitle = "Claude знает книгу до этой страницы - и не знает, что дальше",
     ) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
+        PaperField(
+            value = question,
+            onValue = { question = it },
+            placeholder = "Спроси о книге",
+            maxLines = 3,
+            leading = Glyphs.QuestionAnswer,
+        ) {
+            PaperIconButton(
+                if (question.isBlank()) Glyphs.Mic else Icons.AutoMirrored.Filled.Send,
+                if (question.isBlank()) "Голосом и с настройками" else "Спросить",
+                active = question.isNotBlank(),
+            ) {
+                onClose()
+                onAsk(question.trim().ifBlank { null })
+            }
+        }
+        if (suggestions.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                suggestions.forEach { q -> PaperChip(q, selected = false) { onClose(); onAsk(q) } }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         actions.forEach { a ->
             PaperRow(a.icon, a.title, a.hint) { onClose(); a.run() }
         }
@@ -733,6 +775,8 @@ fun NotesSheet(
     title: String,
     onGo: (Note) -> Unit,
     onEdit: (Note) -> Unit,
+    /** «Заметка о странице» - переехала сюда с нижней плашки (29.11.2026, Ч3). */
+    onNewPage: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -779,10 +823,19 @@ fun NotesSheet(
         tall = notes.size > 4,
         scroll = false,
     ) {
+        if (onNewPage != null) {
+            Spacer(Modifier.height(12.dp))
+            PaperButton(
+                "Заметка о странице",
+                icon = Icons.Default.Edit,
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+            ) { onNewPage() }
+        }
         if (notes.isEmpty()) {
             Spacer(Modifier.height(16.dp))
             PaperNote(
-                "Пока пусто. «Заметка» внизу читалки - мысль о странице. Или зажми слово, веди палец до " +
+                "Пока пусто. «Заметка о странице» - мысль об этой странице. Или зажми слово, веди палец до " +
                     "конца куска и нажми «Заметка» - или «Маркер», чтобы просто отметить. Заметку можно надиктовать.",
             )
             return@PaperSheet

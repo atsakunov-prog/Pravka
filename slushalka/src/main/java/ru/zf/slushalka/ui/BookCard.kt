@@ -255,7 +255,8 @@ internal fun BookCard(
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Главная - та, что трогали последней: продолжают обычно тем же.
-                val readFirst = onRead != null && (onListen == null || st.readAt > st.listenAt)
+                // Книга без записи - главная «Читать»: «Слушать» у неё - голос сервера.
+                val readFirst = onRead != null && (onListen == null || !has.audio || st.readAt > st.listenAt)
                 val started = progress.started
                 if (onListen != null) {
                     MainButton(
@@ -306,7 +307,7 @@ internal fun BookCard(
                         ),
                     )
                 }
-                if (has.razbor) add(Fact(Glyphs.MenuBook, "Справочник и разбор", "главы, герои, идеи, пересказы за 15, 30 и 60 минут"))
+                if (has.razbor) add(Fact(Glyphs.Lightbulb, "Справочник и разбор", "главы, герои, идеи, пересказы за 15, 30 и 60 минут"))
                 if (!has.audio && has.text) add(
                     Fact(
                         Glyphs.RecordVoiceOver, "Без записи",
@@ -628,7 +629,9 @@ private fun RetellRow(app: SlushalkaApp, book: ru.zf.slushalka.library.Book, ser
     var ordering by remember(book.id) { mutableStateOf(false) }
     var text by remember(book.id) { mutableStateOf<ru.zf.slushalka.text.BookText?>(null) }
     LaunchedEffect(book.id, known, razbors[book.id]) {
-        r = razbors[book.id] ?: if (known) app.retelling.razborOf(book) else null
+        // Разбор - из оглавления сервера или файлом в своей папке (текст тогда на
+        // телефоне, читать его дёшево); иначе текст с сервера ради кнопок не качаем.
+        r = razbors[book.id] ?: if (known || book.onPhone) app.retelling.razborOf(book) else null
         looked = true
     }
     LaunchedEffect(ordering) {

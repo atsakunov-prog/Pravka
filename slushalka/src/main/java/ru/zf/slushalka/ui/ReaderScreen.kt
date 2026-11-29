@@ -1077,7 +1077,8 @@ fun ReaderScreen(
                 .minByOrNull { kotlin.math.abs(it.charOffset - offset) }
                 ?.takeIf { kotlin.math.abs(it.charOffset - offset) <= 2 * BookText.PAGE_CHARS }
         }
-        near?.let { pic ->
+        // Только вместе с панелями (Ч5): поверх текста плашка закрывала слова.
+        near?.takeIf { bars && selection == null }?.let { pic ->
             val file = app.texts.pictureFile(bk.id, pic.file)
             // Пока нижняя плашка на экране, значок картинки стоит над ней, а не под.
             // Без панели - над нижним колонтитулом: во весь экран номер страницы
@@ -1476,34 +1477,34 @@ fun ReaderScreen(
     androidx.activity.compose.BackHandler(enabled = selection != null) { selection = null }
 
     if (showClaude) {
+        // Готовые вопросы по месту: герои текущей главы из справочника и общие.
+        val here = t.chapterIndexAt(readPlace())
+        val heroes = remember(bk.id, here) {
+            app.guide.state(bk.id)?.guide?.characters.orEmpty()
+                // Без спойлеров: герои, о которых уже есть записи в последней дочитанной главе.
+                .mapNotNull { it.visibleAt(here) }
+                .filter { e -> here > 0 && (e.notes.any { it.chapter == here } || e.chapter == here) }
+                .take(2)
+                .map { "Кто такой ${it.name}?" }
+        }
         ClaudeSheet(
             app = app,
+            suggestions = heroes + listOfNotNull(
+                if (here > 0) "Что было в прошлой главе?" else null,
+                "Что сейчас происходит?",
+                "Кто здесь главные герои?",
+            ).take(4 - heroes.size.coerceAtMost(2)),
+            onAsk = { q -> onAsk(readPlace(), q, null) },
             actions = listOf(
-                ClaudeAction(Glyphs.QuestionAnswer, "Спросить о книге", "Любой вопрос о прочитанном - без спойлеров") {
-                    onAsk(readPlace(), null, null)
-                },
                 ClaudeAction(Glyphs.History, "Напомнить, что было", "Пересказ последних глав до этой страницы") {
                     showRecap = true
                 },
                 ClaudeAction(Glyphs.Gesture, "Обвести и спросить", "Обведи пальцем кусок - и спроси про него") {
                     lasso = true
                 },
-                ClaudeAction(Glyphs.ManageSearch, "Найти по смыслу", "«Где был разговор про балет» - сначала по справочнику") {
-                    showSearch = true
-                },
                 ClaudeAction(Glyphs.Forum, "Поговорить о книге", "Темы от Claude и разговор - как после книжного клуба") {
                     val at = readPlace()
                     onTalk(at, at >= t.length * 0.97)
-                },
-                ClaudeAction(Glyphs.MenuBook, "Справочник", "Герои, места и словарь - по прочитанным главам") {
-                    guideQuery = ""
-                    showGuide = true
-                },
-            ) + listOfNotNull(
-                razbor?.let {
-                    ClaudeAction(Glyphs.Lightbulb, "Разбор", "От сервера: о книге, идеи, линзы, книга за 15 минут") {
-                        showRazbor = true
-                    }
                 },
             ),
             onClose = { showClaude = false },
@@ -1520,6 +1521,7 @@ fun ReaderScreen(
                 jumpTo(n.start)
             },
             onEdit = { n -> showNotes = false; editing = n; editingByVoice = false },
+            onNewPage = { showNotes = false; newNote(pageNoteRange(), voice = false) },
             onClose = { showNotes = false },
         )
     }
@@ -1726,6 +1728,12 @@ fun ReaderScreen(
                     selection = null
                     QuoteCard.share(context, quote, t.title.ifBlank { bk.title }, t.author.ifBlank { bk.author }, palette, prefs.readerFont)
                 },
+                onCopy = { quote ->
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(quote))
+                    notice = "Скопировал"
+                    showMore = false
+                    selection = null
+                },
                 onClose = { showMore = false },
             )
         }
@@ -1795,17 +1803,15 @@ private fun ColumnScope.SelectionBar(
         )
         TextButton(onClick = onClear) { Text("Снять", color = palette.fg, fontSize = 12.sp) }
     }
-    // Заметка - первой: ради неё чаще всего и выделяют (16.11.2026). Голосом -
-    // микрофоном в самой заметке; маркер - выделить без слов.
+    // Пять кнопок вместо восьми (29.11.2026, Ч6): на телефоне восемь - мелко,
+    // на Boox - тем более. «Что это значит здесь» - готовым вопросом в
+    // «Спросить»; копия, цитата картинкой и «слушать отсюда» - в «Ещё».
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BarAction(androidx.compose.material.icons.Icons.Default.Create, "Заметка", palette, onClick = onNote)
         BarAction(Glyphs.Brush, "Маркер", palette, onClick = onMarker)
-        if (onSpeak != null) BarAction(Glyphs.RecordVoiceOver, "Озвучить", palette, onClick = onSpeak)
+        BarAction(androidx.compose.material.icons.Icons.Default.Create, "Заметка", palette, onClick = onNote)
         BarAction(Glyphs.QuestionAnswer, "Спросить", palette, onClick = onAsk)
-        BarAction(Glyphs.TravelExplore, "Контекст", palette, onClick = onContext)
         // Словарь - как в любой читалке: слово уходит в словарь устройства.
         BarAction(Glyphs.Translate, "Словарь", palette, onClick = onDictionary)
-        BarAction(Glyphs.ContentCopy, "Копия", palette, onClick = onCopy)
         BarAction(Glyphs.FormatQuote, "Ещё", palette, onClick = onMore)
     }
 }

@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ru.zf.slushalka.data.Saf
 import ru.zf.slushalka.library.Book
@@ -235,12 +234,15 @@ class MainActivity : ComponentActivity() {
                 } else {
                     openBook(book)
                 }
+                // Пуск - когда книга встала в плеер: длительности и очередь
+                // поднимаются не сразу, а пуск в пустой плеер пропадает.
                 app.scope.launch {
-                    kotlinx.coroutines.withTimeoutOrNull(10_000) {
-                        app.player.state.first { it.bookId == book.id }
-                    }
-                    val ps = app.player.state.value
-                    if (ps.bookId == book.id && !ps.playing) app.player.playPause()
+                    val ready = kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                        while (!app.player.isOpen(book.id)) kotlinx.coroutines.delay(100)
+                        true
+                    } == true
+                    kotlinx.coroutines.delay(300)
+                    if (ready && !app.player.state.value.playing) app.player.playPause()
                 }
             } else {
                 readBook(book)

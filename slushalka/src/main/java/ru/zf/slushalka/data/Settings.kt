@@ -513,6 +513,51 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         if (p[KEY_R_WEIGHT] == null || p[KEY_R_WEIGHT] == WEIGHT_NORMAL) p[KEY_R_WEIGHT] = WEIGHT_MEDIUM
     }
 
+    /**
+     * Готовый набор вида (29.11.2026, Ч2): «Книга», «Бумага», «Ночь», «Тёплая
+     * ночь», «Boox» - карточками сверху листа «Вид», как темы в Apple Books и
+     * Kindle. В листе около 45 настроек, а меняют обычно одно: день или ночь.
+     * Набор ставит основу; дальше любую мелочь можно подправить, как раньше.
+     */
+    suspend fun applyLook(look: String) = edit { p ->
+        val d = Prefs()
+        fun volume() {
+            p[KEY_R_SHADOW] = d.readerShadow
+            p[KEY_R_BEVEL] = d.readerBevel
+            p[KEY_R_SHEEN] = d.readerSheen
+            p[KEY_R_GRAIN] = d.readerGrain
+            p[KEY_R_IMPERFECT] = d.readerImperfect
+            p[KEY_R_BLEED] = d.readerBleed
+            p[KEY_R_BOOK_TURN] = d.readerBookTurn
+        }
+        when (look) {
+            LOOK_BOOK -> {
+                p[KEY_R_PAGE_STYLE] = PAGE_VOLUME
+                p[KEY_R_THEME] = THEME_AUTO
+                p[KEY_R_PAGED] = true
+                volume()
+            }
+            LOOK_PAPER -> {
+                p[KEY_R_PAGE_STYLE] = PAGE_PAPER
+                p[KEY_R_THEME] = THEME_PAPER
+                p[KEY_R_PAGED] = true
+                volume()
+            }
+            LOOK_NIGHT -> {
+                p[KEY_R_THEME] = THEME_BLACK
+                // Ночью без блика и зерна: на чёрной бумаге они светятся.
+                p[KEY_R_SHEEN] = false
+                p[KEY_R_GRAIN] = false
+            }
+            LOOK_WARM -> {
+                p[KEY_R_THEME] = THEME_WARM
+                p[KEY_R_SHEEN] = false
+                p[KEY_R_GRAIN] = false
+            }
+            LOOK_EINK -> applyCleanInk(p)
+        }
+    }
+
     private fun applyDevicePreset(p: androidx.datastore.preferences.core.MutablePreferences, from: String, to: String) {
         val size = p[KEY_R_SIZE] ?: 19
         when (to) {
@@ -784,6 +829,24 @@ class Settings(private val context: Context, scope: CoroutineScope) {
 
         // Тема читалки живёт отдельно от темы приложения: читают и днём на
         // свету, и ночью в постели, и переключать это хочется одним тапом.
+        /** Готовые наборы вида (Ч2): [applyLook]. */
+        const val LOOK_BOOK = "book"
+        const val LOOK_PAPER = "paper"
+        const val LOOK_NIGHT = "night"
+        const val LOOK_WARM = "warm"
+        const val LOOK_EINK = "eink"
+        val LOOKS = listOf(LOOK_BOOK to "Книга", LOOK_PAPER to "Бумага", LOOK_NIGHT to "Ночь", LOOK_WARM to "Тёплая ночь", LOOK_EINK to "Boox")
+
+        /** Какой набор сейчас на странице; пусто - свой. */
+        fun lookOf(p: Prefs): String = when {
+            p.readerTheme == THEME_EINK || p.readerTheme == THEME_EINK_NIGHT -> LOOK_EINK
+            p.readerTheme == THEME_BLACK -> LOOK_NIGHT
+            p.readerTheme == THEME_WARM -> LOOK_WARM
+            p.readerPageStyle == PAGE_PAPER -> LOOK_PAPER
+            p.readerPageStyle == PAGE_VOLUME && p.readerTheme == THEME_AUTO -> LOOK_BOOK
+            else -> ""
+        }
+
         const val THEME_AUTO = "auto"
         const val THEME_PAPER = "paper"
         const val THEME_SEPIA = "sepia"

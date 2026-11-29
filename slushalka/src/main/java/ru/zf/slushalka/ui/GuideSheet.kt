@@ -206,7 +206,9 @@ fun GuideSheet(
         // целиком и делает всё разом).
         val server = app.razbor.canOrder(b)
         if (ordering) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { RazborOrderPanel(app, b, t) }
+            // Лист во весь рост не листается сам - панели нужна своя прокрутка; пустой листается целиком.
+            if (filled) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { RazborOrderPanel(app, b, t) }
+            else RazborOrderPanel(app, b, t)
             return@PaperSheet
         }
 
@@ -295,8 +297,10 @@ fun GuideSheet(
                 if (!r.next.isEmpty) add(Triple(TAB_NEXT, "Дальше", Glyphs.MenuBook))
             }
         }
+        // Ничего ещё не дочитано - справочник пуст до первой главы: начинаем с «О книге».
         val current = tabs.firstOrNull { it.first == tab }?.first
-            ?: tabs.firstOrNull { it.first == TAB_CHAPTERS && guide != null }?.first
+            ?: tabs.firstOrNull { it.first == TAB_CHAPTERS && guide != null && readChapters > 0 }?.first
+            ?: tabs.firstOrNull { it.first == TAB_CARD }?.first
             ?: tabs.first().first
         val guideTab = current in GUIDE_TABS && guide != null
 
@@ -575,7 +579,9 @@ private fun ColumnScope.GuideOrder(
         }
         else -> Unit
     }
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+    // Лист без справочника листается целиком (scroll): своей прокрутки и веса здесь не надо -
+    // во вложенной прокрутке вес схлопывает колонку в ноль.
+    Column {
         if (server) {
             // Одна кнопка: сервер прочтёт книгу целиком и положит и справочник, и разбор.
             RazborOrderPanel(app, b, t)

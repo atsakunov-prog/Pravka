@@ -343,8 +343,6 @@ class ReadAloud(private val app: SlushalkaApp) {
     fun start(book: Book, bookText: BookText, fromChar: Int, retell: Int = 0) {
         // Аудиокнига в плеере и синтез разом - каша; плеер ставится на паузу.
         app.player.pauseForAsking()
-        // И пересказ «за 15 минут» записью - тоже.
-        app.clip.stop()
         this.retell = retell
         text = bookText
         pieces = buildPieces(bookText)

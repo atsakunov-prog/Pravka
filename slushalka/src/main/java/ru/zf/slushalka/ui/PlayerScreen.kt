@@ -255,7 +255,6 @@ fun PlayerScreen(
                                 Text("Напомнить")
                             }
                             TextButton(onClick = { showGuide = true }) { Text("Справочник") }
-                            if (razbor != null) TextButton(onClick = { showRazbor = true }) { Text("Разбор") }
                             TextButton(onClick = onTalk) { Text("Поговорить о книге") }
                         }
                     }
@@ -496,17 +495,21 @@ fun PlayerScreen(
             app = app,
             cutoffChar = cutoff,
             onAsk = { q -> showGuide = false; onAsk(null, q) },
+            // К месту из разбора - как «Слушать отсюда»: запись встаёт туда по разметке.
+            onGo = { at, _ -> showGuide = false; state.listenFrom(at) },
             onClose = { showGuide = false },
         )
     }
     if (showRazbor) {
         // Барьера у разбора нет - место записи нужно только, чтобы найти свою главу.
         val cutoff = alignment?.charAt(play.absMs) ?: 0
-        RazborSheet(
+        // Разбор - это справочник с вкладки «О книге» (29.11.2026: один лист).
+        GuideSheet(
             app = app,
             cutoffChar = cutoff,
-            // К месту - как «Слушать отсюда»: запись встаёт туда по разметке.
+            onAsk = { q -> showRazbor = false; onAsk(null, q) },
             onGo = { at, _ -> showRazbor = false; state.listenFrom(at) },
+            initialTab = "card",
             onClose = { showRazbor = false },
         )
     }

@@ -1,5 +1,12 @@
 package ru.zf.slushalka.ui
 
+import androidx.compose.foundation.lazy.items
+
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,6 +64,20 @@ fun SearchSheet(
     val readChapters = text.chapterIndexAt(cutoff)
 
     var query by remember { mutableStateOf("") }
+    // Обычный поиск по тексту - первым (29.11.2026, Ч1): слово - сразу все места,
+    // даром и без сети. «По смыслу» - кнопкой, когда слово не то.
+    var meaning by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<TextHit>>(emptyList()) }
+    var foundAll by remember { mutableStateOf(0) }
+    LaunchedEffect(query, meaning) {
+        if (meaning) return@LaunchedEffect
+        val q = query.trim()
+        if (q.length < 2) { found = emptyList(); foundAll = 0; return@LaunchedEffect }
+        kotlinx.coroutines.delay(250)
+        val (list, total) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { findInText(text, q) }
+        found = list
+        foundAll = total
+    }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var hits by remember { mutableStateOf<List<MeaningSearch.Hit>?>(null) }
@@ -127,13 +148,76 @@ fun SearchSheet(
     }
 
     val c = MaterialTheme.colorScheme
+    if (!meaning) {
+        PaperSheet(
+            app = app,
+            onClose = onClose,
+            icon = androidx.compose.material.icons.Icons.Default.Search,
+            title = "Поиск по книге",
+            subtitle = if (foundAll > 0) "${foundAll} " + placesWord(foundAll) else null,
+            tall = query.trim().length >= 2,
+            scroll = false,
+        ) {
+            @Suppress("NAME_SHADOWING") val c = MaterialTheme.colorScheme
+            Spacer(Modifier.height(14.dp))
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(250)
+                runCatching { focus.requestFocus() }
+            }
+            PaperField(
+                value = query,
+                onValue = { query = it },
+                placeholder = "Слово или имя",
+                maxLines = 1,
+                leading = androidx.compose.material.icons.Icons.Default.Search,
+                modifier = Modifier.focusRequester(focus),
+            )
+            Spacer(Modifier.height(8.dp))
+            // «Не то?» - под строкой: смысл ищет Claude по справочнику, за центы.
+            PaperButton(
+                "Не то? Найти по смыслу",
+                icon = Glyphs.ManageSearch,
+                modifier = Modifier.fillMaxWidth(),
+            ) { meaning = true; hits = null }
+            if (query.trim().length >= 2 && found.isEmpty()) {
+                PaperNote("Таких слов в книге нет.", Modifier.padding(top = 12.dp))
+            }
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.weight(1f, fill = false).padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(found, key = { it.at }) { h ->
+                    val ahead = h.at > cutoff
+                    PaperCard(onClick = { onGo(h.at) }) {
+                        Text(
+                            "Глава ${h.chapter}" + (if (ahead) " · дальше, чем ты читаешь" else ""),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (ahead) c.tertiary else c.onSurfaceVariant,
+                        )
+                        Text(h.snippet, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (foundAll > found.size) {
+                    item {
+                        PaperNote("Показаны первые ${found.size} - уточни слово.", Modifier.padding(vertical = 8.dp))
+                    }
+                }
+            }
+        }
+        return
+    }
     PaperSheet(
         app = app,
         onClose = onClose,
         icon = Glyphs.ManageSearch,
         title = "Найти по смыслу",
         subtitle = "Только в прочитанном",
+        actions = {
+            PaperIconButton(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowLeft, "К поиску по словам") { meaning = false }
+        },
     ) {
+        @Suppress("NAME_SHADOWING") val c = MaterialTheme.colorScheme
         Spacer(Modifier.height(14.dp))
         // Поле - такое же, как строка вопроса: бумага, микрофон рядом.
         PaperField(
@@ -213,5 +297,63 @@ fun SearchSheet(
                 modifier = Modifier.align(Alignment.End).padding(top = 6.dp),
             )
         }
+    }
+}
+
+/** Место в тексте: знак, глава и кусок вокруг с выделенным словом. */
+internal class TextHit(val at: Int, val chapter: Int, val snippet: androidx.compose.ui.text.AnnotatedString)
+
+/**
+ * Обычный поиск: все вхождения без учёта регистра и «ё», по всей книге, с
+ * кусочком вокруг. Первые [LIMIT] - на экран, всего - числом.
+ */
+internal fun findInText(text: BookText, query: String): Pair<List<TextHit>, Int> {
+    fun norm(s: String) = s.lowercase().replace('ё', 'е')
+    val hay = norm(text.plain)
+    val q = norm(query)
+    val out = ArrayList<TextHit>()
+    var total = 0
+    var i = hay.indexOf(q)
+    while (i >= 0) {
+        total++
+        if (out.size < LIMIT) {
+            val from = run {
+                var a = (i - 60).coerceAtLeast(0)
+                val nl = text.plain.lastIndexOf('\n', i)
+                if (nl >= a) a = nl + 1
+                a
+            }
+            val to = run {
+                var b = (i + q.length + 80).coerceAtMost(text.plain.length)
+                val nl = text.plain.indexOf('\n', i + q.length)
+                if (nl in 0 until b) b = nl
+                b
+            }
+            val snippet = androidx.compose.ui.text.buildAnnotatedString {
+                if (from > 0 && text.plain[from - 1] != '\n') append("…")
+                append(text.plain.substring(from, i))
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+                append(text.plain.substring(i, i + q.length))
+                pop()
+                append(text.plain.substring(i + q.length, to))
+                if (to < text.plain.length && text.plain[to] != '\n') append("…")
+            }
+            out.add(TextHit(i, text.chapterIndexAt(i) + 1, snippet))
+        }
+        i = hay.indexOf(q, i + q.length)
+    }
+    return out to total
+}
+
+private const val LIMIT = 200
+
+private fun placesWord(n: Int): String {
+    val tail = n % 100
+    val one = n % 10
+    return when {
+        tail in 11..14 -> "мест"
+        one == 1 -> "место"
+        one in 2..4 -> "места"
+        else -> "мест"
     }
 }

@@ -71,6 +71,10 @@ fun ContentsSheet(
         tall = text.chapters.size > 10 || bookmarks.size > 8,
         scroll = false,
     ) {
+        // Цвета - бумаги, а не приложения (29.11.2026, Ч4): раньше они бралась до
+        // листа, и своя глава горела голубой плашкой Material на чёрной бумаге,
+        // а главы после неё сливались с фоном.
+        @Suppress("NAME_SHADOWING") val c = MaterialTheme.colorScheme
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaperChip("Главы", selected = !marksTab, icon = Glyphs.Toc) { marksTab = false }
             PaperChip(
@@ -190,6 +194,8 @@ fun ParagraphSheet(
     onGuide: (query: String) -> Unit,
     /** Цитата картинкой - нарисовать выделенное карточкой и отдать. */
     onQuoteCard: ((String) -> Unit)? = null,
+    /** Скопировать выделенное (переехало сюда с плашки выделения, Ч6). */
+    onCopy: ((String) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val book by app.state.current.collectAsState()
@@ -226,6 +232,7 @@ fun ParagraphSheet(
         title = if (lasso != null) "Выделенное" else "Этот кусок",
         subtitle = text.chapterAt(block.start)?.title?.takeIf { it.isNotBlank() },
     ) {
+        @Suppress("NAME_SHADOWING") val c = MaterialTheme.colorScheme
         Spacer(Modifier.height(12.dp))
         Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
             if (lasso != null) {
@@ -268,11 +275,15 @@ fun ParagraphSheet(
         }
 
         PaperLabel("Ещё")
+        // Слушать отсюда - у любой книги: запись чтеца или голос сервера (З1).
+        PaperRow(Glyphs.Headphones, "Слушать отсюда", if (hasAudio) "Запись с этого места - поверх текста" else "Голос сервера с этого места") { onListen() }
+        if (onCopy != null) {
+            PaperRow(Glyphs.ContentCopy, "Копировать", "Выделенное - в буфер обмена") { onCopy(selection) }
+        }
         if (onQuoteCard != null) {
             PaperRow(Glyphs.Image, "Цитата картинкой", "Карточкой на бумаге книги - в мессенджер или сторис") { onQuoteCard(selection) }
         }
         if (hasAudio) {
-            PaperRow(Glyphs.Headphones, "Слушать отсюда", "Запись с этого места") { onListen() }
             if (playAbsMs > 0) {
                 PaperRow(
                     Icons.Default.Place,

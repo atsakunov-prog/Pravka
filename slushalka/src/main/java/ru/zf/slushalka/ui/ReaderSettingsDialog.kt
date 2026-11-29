@@ -78,7 +78,19 @@ import ru.zf.slushalka.data.readerView
 fun ReaderSettingsDialog(app: SlushalkaApp, onClose: () -> Unit) {
     val prefs by app.state.prefs.collectAsState()
     var tab by remember { mutableIntStateOf(lastTab) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     PaperSheet(app = app, onClose = onClose, icon = Glyphs.TextFields, title = "Вид", seeThrough = true) {
+        Spacer(Modifier.height(10.dp))
+        // Готовые наборы - сверху (Ч2): обычно меняют одно - день или ночь.
+        val look = Settings.lookOf(prefs)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Settings.LOOKS.forEach { (key, label) ->
+                LookCard(label, key, selected = look == key) { scope.launch { app.settings.applyLook(key) } }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         Tabs(listOf("Текст", "Страница", "Бумага", "Тонко"), tab) { tab = it; lastTab = it }
         if (prefs.readerEink) {
@@ -786,4 +798,37 @@ private fun fontNote(font: String): String = when (font) {
     Settings.FONT_SERIF -> "Системная с засечками: на разных телефонах своя."
     Settings.FONT_SANS -> "Системная рубленая."
     else -> "Машинописная: как рукопись."
+}
+
+/** Карточка набора вида: образец бумаги с буквами и подпись. */
+@Composable
+private fun LookCard(label: String, key: String, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val (bg, fg) = when (key) {
+        Settings.LOOK_NIGHT -> Color(0xFF111111) to Color(0xFFD8D4CC)
+        Settings.LOOK_WARM -> Color(0xFF2A1F14) to Color(0xFFE6C9A0)
+        Settings.LOOK_EINK -> Color.White to Color.Black
+        Settings.LOOK_PAPER -> Color(0xFFF6F0E2) to Color(0xFF2B2620)
+        else -> Color(0xFFEFE6D2) to Color(0xFF3A3128)
+    }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(width = 64.dp, height = 46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(bg)
+                .border(if (selected) 2.dp else 0.8.dp, if (selected) c.primary else c.outlineVariant, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Аа", color = fg, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) c.primary else c.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+    }
 }
