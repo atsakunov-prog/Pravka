@@ -1,47 +1,36 @@
 package ru.zf.slushalka.ui
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -51,6 +40,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,29 +49,52 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ru.zf.slushalka.SlushalkaApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import ru.zf.slushalka.SlushalkaApp
 import ru.zf.slushalka.data.NightVoice
 import ru.zf.slushalka.data.ServerLibrary
 import ru.zf.slushalka.data.Settings
 import ru.zf.slushalka.library.Book
-import ru.zf.slushalka.library.ShelfGroup
 import ru.zf.slushalka.library.groupShelf
 import ru.zf.slushalka.library.matchesShelfQuery
 import ru.zf.slushalka.text.BookMeta
 
+/**
+ * Полка (29.11.2026, вариант А ревизии, владелец: «библиотека мне не очень
+ * нравится»; «делай всё»).
+ *
+ * На телефоне - витрина, как в Apple Books и Kindle: сверху все начатые книги
+ * («Читаю сейчас»: последняя крупно с «Читать» и «Слушать», остальные рядом),
+ * дальше ряды - новое, серии стопками, категории сервера, прочитанное - и
+ * «Вся библиотека» сеткой с порядком и группами. На электронной бумаге та же
+ * полка собирается стопкой Б: книга, которую читаешь, вкладки и сетка
+ * страницами, без прокрутки (П8).
+ *
+ * Поиск - лупой в шапке, один на полку и Флибусту (П5); связь с библиотекой -
+ * тонкой строкой (П6); тап по книге - карточка, долгое нажатие - быстрое меню
+ * (Л1); внизу мини-плеер, пока что-то звучит (З2).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -92,10 +106,18 @@ fun LibraryScreen(
     onStats: () -> Unit,
     /** Облако: книги там и синхронизация без сторонней программы. */
     onCloud: () -> Unit,
-    /** Разговор о дочитанной книге - из меню книги. */
+    /** Разговор о дочитанной книге - из карточки. */
     onTalk: (Book) -> Unit,
-    /** Читать - читалкой, даже у книги со звуком (из карточки). */
+    /** Читать - читалкой, даже у книги со звуком. */
     onRead: (Book) -> Unit = onOpen,
+    /** Слушать: запись - плеером и сразу пуск, без записи - голос сервера в читалке (З1). */
+    onListen: (Book) -> Unit = onOpen,
+    /** Флибуста сразу с поиском (П5). */
+    onCatalogSearch: (String) -> Unit = { onCatalog() },
+    /** Тап по мини-плееру: книга там, где она звучит. */
+    onMini: (ru.zf.slushalka.player.Listening.Now) -> Unit = {},
+    /** Справочник книги (вместе с разбором): книга открывается, лист встаёт сам. */
+    onGuide: (Book) -> Unit = {},
     /** Открыть карточку этой книги сразу - «О книге» из меню читалки. */
     cardRequest: String? = null,
     onCardShown: () -> Unit = {},
@@ -113,20 +135,28 @@ fun LibraryScreen(
     val rev by state.positionsRev.collectAsState()
     val prefs by state.prefs.collectAsState()
     val update by app.updater.status.collectAsState()
-    val scope = rememberCoroutineScope()
-    var shelf by rememberSaveable { mutableStateOf(Shelf.ALL) }
-    var menuFor by remember { mutableStateOf<ShelfEntry?>(null) }
-    var deleteAsk by remember { mutableStateOf<ShelfEntry?>(null) }
-    // Серия, по которой отобрана полка: плашка с крестиком наверху. Помнится
-    // по имени - ключ сравнения из него и выводится.
-    var seriesPick by rememberSaveable { mutableStateOf<String?>(null) }
-    val listView = prefs.shelfLayout == Settings.LAYOUT_LIST
-    // Поиск по полке (08.10.2026, владелец: «очень не хватает просто обычного
-    // поиска по списку книг»): строка над полкой, ищет по всей библиотеке.
-    var query by rememberSaveable { mutableStateOf("") }
-    val searching = query.isNotBlank()
-    androidx.activity.compose.BackHandler(enabled = searching) { query = "" }
     val addedDates by app.added.dates.collectAsState()
+    val scope = rememberCoroutineScope()
+    val eink = prefs.readerEink
+    val listView = prefs.shelfLayout == Settings.LAYOUT_LIST
+
+    // Куда зашли с витрины: «все» у ряда, серия, категория. Стопкой: из списка
+    // серий в серию и обратно.
+    var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val page = stack.lastOrNull()
+    fun push(p: String) { stack = stack + p }
+    fun pop() { stack = stack.dropLast(1) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var catPick by rememberSaveable { mutableStateOf<String?>(null) }
+    var einkTab by rememberSaveable { mutableStateOf(PAGE_ALL) }
+    var menuFor by remember { mutableStateOf<ShelfEntry?>(null) }
+    var quickFor by remember { mutableStateOf<ShelfEntry?>(null) }
+    var deleteAsk by remember { mutableStateOf<ShelfEntry?>(null) }
+    var serverDetails by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = searching || page != null) {
+        if (searching) { searching = false; query = "" } else pop()
+    }
 
     // Библиотека - оглавление сервера: свежее при открытии полки, минуту назад
     // уже брали - хватит. В области приложения, а не экрана: ушёл с полки -
@@ -155,36 +185,23 @@ fun LibraryScreen(
         }
     }
     val entryOf = remember(entries) { entries.associateBy { it.book.id } }
+    fun entry(book: Book) = entryOf[book.id] ?: ShelfEntry(book, null, book.takeIf { it.onPhone })
 
     /** Когда книга легла на полку: дата сервера, если он её знает, иначе первая встреча; 0 - неизвестно. */
     fun addedOf(book: Book): Long =
         entryOf[book.id]?.server?.added?.takeIf { it > 0 }?.times(1000) ?: addedDates[book.id] ?: 0L
-    // Значок телефона на обложке нужен, только когда есть библиотека на
-    // сервере: без неё все книги и так на телефоне.
     val library = index != null
 
-    /** Открыть: своя копия - с телефона, нескачанная - прямо с сервера, но без сети ей неоткуда взяться. */
-    val open: (Book) -> Unit = { book ->
+    /** Без сети нескачанной книге неоткуда взяться. */
+    fun guard(book: Book, go: () -> Unit) {
         if (!book.onPhone && !app.shelf.online()) {
-            state.say("Нет связи с библиотекой: книга не скачана - её можно слушать, когда появится сеть")
-        } else onOpen(book)
+            state.say("Нет связи с библиотекой: книга не скачана - её можно открыть, когда появится сеть")
+        } else go()
     }
-
-    // Напомнить с полки: книга открывается, и экран, куда она попала, сам
-    // показывает пересказ до места, где остановились.
+    val open: (Book) -> Unit = { book -> guard(book) { onOpen(book) } }
     val remind: (Book) -> Unit = { book ->
         state.requestRecap(book.id)
         open(book)
-    }
-    // Разбор - тем же порядком: книга открывается, и лист «Разбор» встаёт сам,
-    // когда разбор прочитан - ему нужен текст книги, чтобы ссылки вели к месту.
-    val razborOf: (Book) -> (() -> Unit)? = { book ->
-        if (book.hasText && app.razbor.known(book, index?.byFolder(book.folderName))) {
-            {
-                state.requestRazbor(book.id)
-                open(book)
-            }
-        } else null
     }
 
     /** Серия книги: у книги библиотеки - серверная (её уже дала одежда сервера), иначе своя из файла. */
@@ -204,6 +221,10 @@ fun LibraryScreen(
         return if (book.remoteDir.isNotBlank()) words.last() else words.first()
     }
 
+    /** Категория и теги сервера: у своей копии - из записи сервера. */
+    fun categoryOf(book: Book): String? = book.category ?: entryOf[book.id]?.server?.category
+    fun tagsOf(book: Book): List<String> = book.tags.ifEmpty { entryOf[book.id]?.server?.tags.orEmpty() }
+
     /** Идёт скачивание этой книги: доля; null - не качается. */
     fun downloading(e: ShelfEntry): Float? {
         val tr = transfer ?: return null
@@ -215,25 +236,6 @@ fun LibraryScreen(
     /** Что сказала о своей папке сверка: по ключу телефона. */
     fun verdictOf(e: ShelfEntry): ru.zf.slushalka.data.ShelfSync.Verdict? =
         e.local?.takeIf { it.onPhone }?.let { answer?.books?.get(it.phoneKey) }
-
-    /** Значок в углу обложки: скачана, текстом, качается, выгружается. */
-    fun badgeOf(e: ShelfEntry): Badge? {
-        if (!library) return null
-        downloading(e)?.let { return Badge(BadgeKind.DOWN, it) }
-        val local = e.local?.takeIf { it.onPhone }
-        val up = local?.let { uploads[it.phoneKey] }
-        val v = verdictOf(e)
-        return when {
-            local == null -> null
-            up != null -> Badge(BadgeKind.UP, up)
-            e.server == null && v != null && "book" in v.need -> Badge(BadgeKind.UP, null)
-            e.copy == Copy.TEXT -> Badge(BadgeKind.TEXT, null)
-            else -> Badge(BadgeKind.FULL, null)
-        }
-    }
-
-    /** «только на телефоне»: книги нет в библиотеке, и сервер её не узнал. */
-    fun phoneOnly(e: ShelfEntry): Boolean = library && e.server == null && verdictOf(e)?.unknown == true
 
     /** Что в книге есть: текст, звук (живой или нейросети), разбор - на телефоне или на сервере. */
     fun contentsOf(e: ShelfEntry): Contents {
@@ -248,90 +250,284 @@ fun LibraryScreen(
             razbor = text && app.razbor.known(book, sb),
         )
     }
-    // Разбор узнаётся и по копии на телефоне (файл) - считается раз на перемену
-    // полки, а не каждой плиткой на каждом кадре прокрутки.
     val razbors by app.razbor.states.collectAsState()
     val contents = remember(entries, razbors) { entries.associate { it.book.id to contentsOf(it) } }
+    fun has(book: Book) = contents[book.id] ?: contentsOf(entry(book))
 
-    /** «текст + аудио нейросети · 12 ч · разбор» - для строки списка. */
-    fun formatOf(e: ShelfEntry, has: Contents): String {
+    // ------------------------------------------------------------ что где
+    val allBooks: List<Book> = remember(entries) { entries.map { it.book } }
+    val progress = remember(allBooks, rev) { allBooks.associate { it.id to progressOf(app, it) } }
+    fun pr(book: Book) = progress[book.id] ?: progressOf(app, book)
+
+    // Своя полка устройства (П7): у Бори - детское и подростковое; фильтр, а не замок.
+    val onlyKeys = remember(prefs.shelfOnly) {
+        prefs.shelfOnly.split('|').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val onlyActive = onlyKeys.isNotEmpty() && prefs.shelfOnlyOn
+    fun inOnly(b: Book): Boolean =
+        categoryOf(b)?.lowercase() in onlyKeys || tagsOf(b).any { it.lowercase() in onlyKeys }
+    val base = remember(allBooks, onlyActive, onlyKeys, index) {
+        if (onlyActive) allBooks.filter(::inOnly) else allBooks
+    }
+    val order = shelfOrder(prefs.shelfSort, progress, ::seriesOf, ::surnameOf, ::addedOf)
+    val byAdded = shelfOrder(Settings.SORT_ADDED, progress, ::seriesOf, ::surnameOf, ::addedOf)
+
+    val nowBooks = remember(base, progress) { base.filter { pr(it).now }.sortedByDescending { pr(it).touchedAt } }
+    val laterBooks = remember(base, progress) { base.filter { pr(it).later }.sortedByDescending { pr(it).touchedAt } }
+    val newBooks = remember(base, progress, addedDates) {
+        base.filter { !pr(it).started && !pr(it).done }.sortedWith(byAdded)
+    }
+    val doneBooks = remember(base, progress) { base.filter { pr(it).done }.sortedByDescending { pr(it).touchedAt } }
+    // Серии - по ключу имени (варианты написания вместе), внутри - по номерам.
+    val seriesList: List<Pair<String, List<Book>>> = remember(base, addedDates) {
+        base.groupBy { seriesOf(it)?.name?.let(BookMeta::key)?.takeIf { k -> k.isNotEmpty() } }
+            .filterKeys { it != null }
+            .values
+            .filter { it.size >= 2 }
+            .map { list ->
+                seriesOf(list.first())!!.name to list.sortedWith(
+                    compareBy<Book>({ BookMeta.order(seriesOf(it)?.number) }).then(TitleOrder),
+                )
+            }
+            .sortedByDescending { (_, list) -> list.maxOf { addedOf(it) } }
+    }
+    // Категории сервера (П3): разметка уже оплачена и лежит в index.json - ряд на каждую.
+    val categories: List<Pair<String, List<Book>>> = remember(base, addedDates, progress) {
+        base.groupBy { categoryOf(it)?.trim()?.takeIf { c -> c.isNotEmpty() } }
+            .filterKeys { it != null }
+            .map { (k, v) -> k!! to v.sortedWith(compareBy<Book> { pr(it).done }.then(byAdded)) }
+            .filter { it.second.size >= 3 }
+            .sortedByDescending { it.second.size }
+    }
+
+    /** Продолжить тем, чем занимались последним: читал - читалкой, слушал - плеером. */
+    fun continueBook(book: Book) {
+        val target = entry(book).local ?: book
+        val st = state.stateOf(book.id)
+        val reading = book.hasText && (!book.hasAudio || st.readAt > st.listenAt)
+        guard(target) { if (reading) onRead(target) else onOpen(target) }
+    }
+
+    fun canListen(book: Book) = has(book).audio || has(book).text
+    fun canRead(book: Book) = has(book).text
+    fun listen(book: Book) {
+        val target = entry(book).local ?: book
+        guard(target) { onListen(target) }
+    }
+    fun read(book: Book) {
+        val target = entry(book).local ?: book
+        guard(target) { onRead(target) }
+    }
+
+    /** Быстрое меню книги (Л1). */
+    fun quickOf(e: ShelfEntry): List<Quick> {
         val book = e.book
+        val p = pr(book)
         val sb = e.server
-        val span = (book.totalMs.takeIf { it > 0 } ?: sb?.audioMs ?: 0L).takeIf { has.audio && it > 0 }
-        return when {
-            has.text && has.audio -> if (has.machine) "текст + аудио нейросети" else "текст + аудио"
-            has.audio -> if (has.machine) "аудио нейросети" else "только аудио"
-            else -> "только текст"
-        } + (span?.let { " · " + formatSpan(it) } ?: "") + if (has.razbor) " · разбор" else ""
+        val idx = index
+        return buildList {
+            if (canRead(book)) add(Quick(Glyphs.AutoStories, "Читать") { read(book) })
+            if (canListen(book)) add(Quick(Glyphs.Headphones, "Слушать") { listen(book) })
+            when {
+                p.now -> add(Quick(Glyphs.Bedtime, "Отложить") { state.setShelved(book.id, true) })
+                p.later -> add(Quick(Glyphs.History, "Вернуть в «Читаю сейчас»") { state.setShelved(book.id, false) })
+            }
+            if (p.done) add(Quick(Icons.Default.Close, "Снять «прочитано»") { state.setFinished(book.id, false) })
+            else add(Quick(Icons.Default.Check, "Прочитано") { state.setFinished(book.id, true) })
+            if (e.copy == Copy.NONE && sb != null && idx != null && downloading(e) == null) {
+                add(Quick(Glyphs.CloudDownload, "Скачать · ${formatBytes(sb.audioBytes + sb.textBytes)}") {
+                    app.cloudBooks.download(sb.folder, idx.booksDir)
+                })
+            }
+            add(Quick(Glyphs.LibraryBooks, "О книге") { menuFor = e })
+        }
     }
 
-    /** Нажали на серию: полка - только она, по номерам; полки сбрасываются на «Все». */
-    val pickSeries: (String) -> Unit = { name ->
-        seriesPick = name
-        shelf = Shelf.ALL
+    /** Книги в клетки полки: серии - стопкой (П9), если так стоит группировка. */
+    fun cellsOf(list: List<Book>, grouping: String): List<ShelfCell> {
+        if (grouping == Settings.GROUP_SERIES) {
+            val bySeries = list.groupBy { seriesOf(it)?.name?.let(BookMeta::key)?.takeIf { k -> k.isNotEmpty() } }
+            val placed = HashSet<String>()
+            return list.mapNotNull { b ->
+                val k = seriesOf(b)?.name?.let(BookMeta::key)?.takeIf { it.isNotEmpty() }
+                val members = k?.let { bySeries[it] }
+                when {
+                    members == null || members.size < 2 -> ShelfCell.One(b)
+                    !placed.add(k) -> null
+                    else -> ShelfCell.Stack(
+                        seriesOf(b)!!.name,
+                        members.sortedWith(compareBy<Book>({ BookMeta.order(seriesOf(it)?.number) }).then(TitleOrder)),
+                    )
+                }
+            }
+        }
+        if (grouping == Settings.GROUP_NONE) return list.map { ShelfCell.One(it) }
+        return groupShelf(list, grouping, ::seriesOf, ::surnameOf) { groupNote(it, progress) }.flatMap { g ->
+            if (g.title == null) g.books.map { ShelfCell.One(it) }
+            else listOf(ShelfCell.Head(g.title, g.note)) + g.books.map { ShelfCell.One(it) }
+        }
     }
+
+    /** Что на странице: заголовок и клетки. */
+    fun pageOf(p: String): Pair<String, List<ShelfCell>> = when {
+        p == PAGE_NOW -> "Читаю сейчас" to nowBooks.map { ShelfCell.One(it) }
+        p == PAGE_LATER -> "Отложено" to laterBooks.map { ShelfCell.One(it) }
+        p == PAGE_NEW -> "Новое в библиотеке" to newBooks.map { ShelfCell.One(it) }
+        p == PAGE_DONE -> "Прочитано" to doneBooks.map { ShelfCell.One(it) }
+        p == PAGE_SERIES -> "Серии" to seriesList.sortedBy { it.first.lowercase() }.map { (n, l) -> ShelfCell.Stack(n, l) }
+        p.startsWith("ser:") -> {
+            val key = BookMeta.key(p.removePrefix("ser:"))
+            val list = allBooks.filter { seriesOf(it)?.name?.let(BookMeta::key) == key }
+                .sortedWith(compareBy<Book>({ BookMeta.order(seriesOf(it)?.number) }).then(TitleOrder))
+            p.removePrefix("ser:") to list.map { ShelfCell.One(it) }
+        }
+        p.startsWith("cat:") -> {
+            val name = p.removePrefix("cat:")
+            val list = base.filter { categoryOf(it).equals(name, true) || tagsOf(it).any { t -> t.equals(name, true) } }
+                .sortedWith(order)
+            name to cellsOf(list, if (prefs.shelfGroup == Settings.GROUP_CATEGORY) Settings.GROUP_SERIES else prefs.shelfGroup)
+        }
+        else -> {
+            val pool = if (catPick != null) base.filter { categoryOf(it).equals(catPick, true) } else base
+            "Вся библиотека" to cellsOf(pool.sortedWith(order), prefs.shelfGroup)
+        }
+    }
+
+    // ---------------------------------------------------------- клетка
+    val cellView: @Composable (ShelfCell, Modifier) -> Unit = { cell, mod ->
+        when (cell) {
+            is ShelfCell.One -> {
+                val e = entry(cell.book)
+                val p = pr(cell.book)
+                if (listView) ShelfRow(
+                    app, cell.book, p, has(cell.book).audio, downloading(e), eink,
+                    onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
+                ) else ShelfTile(
+                    app, cell.book, p, has(cell.book).audio, downloading(e), eink,
+                    onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
+                )
+            }
+            is ShelfCell.Stack -> if (listView) {
+                Row(
+                    mod.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { push("ser:" + cell.name) }.padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StackTile(app, cell.name, cell.books, eink, onClick = { push("ser:" + cell.name) }, modifier = Modifier.width(56.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(cell.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("серия · " + booksCount(cell.books.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else StackTile(app, cell.name, cell.books, eink, onClick = { push("ser:" + cell.name) }, modifier = mod)
+            is ShelfCell.Head -> Row(mod.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
+                Text(cell.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(cell.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    val focus = remember { FocusRequester() }
+    val pageTitle = page?.let { pageOf(it).first }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Слушалка")
-                        if (entries.isNotEmpty()) {
-                            Text(
-                                booksWord(entries.size, if (library) "в библиотеке" else "на полке"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            when {
+                searching -> TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { searching = false; query = "" }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Закрыть поиск")
+                        }
+                    },
+                    title = {
+                        TextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Название, автор, серия", maxLines = 1) },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        )
+                        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                    },
+                    actions = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Очистить")
+                        }
+                    },
+                )
+                page != null -> TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад") }
+                    },
+                    title = { Text(pageTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = {
+                        if (page == PAGE_ALL || page.startsWith("cat:")) {
+                            SortButton(
+                                prefs.shelfSort,
+                                prefs.shelfGroup,
+                                onSort = { v -> scope.launch { app.settings.setShelfSort(v) } },
+                                onGroup = { v -> scope.launch { app.settings.setShelfGroup(v) } },
                             )
                         }
-                    }
-                },
-                actions = {
-                    // Каталог Флибусты: найти книгу и положить её на эту же полку.
-                    // Глобус с лупой, а не лупа: лупа - у поиска по своей полке.
-                    IconButton(onClick = onCatalog) {
-                        Icon(Glyphs.TravelExplore, contentDescription = "Флибуста")
-                    }
-                    // Статистика: сколько, когда и как быстро. Значок рисуется,
-                    // как и кнопки плеера: в базовом наборе иконок графика нет.
-                    IconButton(onClick = onStats) { StatsGlyph() }
-                    // Облако, «обновить» и настройки - в меню (16.11.2026): пять
-                    // значков в шапке читались частоколом, а нужны они редко.
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { menu = true }) {
-                            Icon(androidx.compose.material.icons.Icons.Default.MoreVert, contentDescription = "Ещё")
+                        LayoutButton(listView) {
+                            scope.launch { app.settings.setShelfLayout(if (listView) Settings.LAYOUT_GRID else Settings.LAYOUT_LIST) }
                         }
-                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Обновить полку") },
-                                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                                onClick = {
-                                    menu = false
-                                    // И оглавление сервера, и свою папку: полка одна.
-                                    if (prefs.cloudReady) app.scope.launch { app.server.refresh() }
-                                    state.rescan()
-                                },
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Облако") },
-                                leadingIcon = { Icon(Glyphs.Cloud, contentDescription = null) },
-                                onClick = { menu = false; onCloud() },
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Настройки") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = { menu = false; onSettings() },
-                            )
+                    },
+                )
+                else -> TopAppBar(
+                    title = { Text("Слушалка") },
+                    actions = {
+                        IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Найти книгу") }
+                        IconButton(onClick = onCatalog) { Icon(Glyphs.TravelExplore, contentDescription = "Флибуста") }
+                        IconButton(onClick = onStats) { StatsGlyph() }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Ещё") }
+                            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Обновить полку") },
+                                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                    onClick = {
+                                        menu = false
+                                        if (prefs.cloudReady) app.scope.launch { app.server.refresh() }
+                                        state.rescan()
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (listView) "Обложками" else "Списком") },
+                                    leadingIcon = { Icon(if (listView) Glyphs.GridView else Glyphs.ViewList, contentDescription = null) },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { app.settings.setShelfLayout(if (listView) Settings.LAYOUT_GRID else Settings.LAYOUT_LIST) }
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Облако") },
+                                    leadingIcon = { Icon(Glyphs.Cloud, contentDescription = null) },
+                                    onClick = { menu = false; onCloud() },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Настройки") },
+                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    onClick = { menu = false; onSettings() },
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
         bottomBar = {
-            when {
-                busy != null -> BusyBar(busy!!)
-                notice != null -> NoticeBar(notice!!) { state.dismissNotice() }
+            Column(Modifier.navigationBarsPadding()) {
+                when {
+                    busy != null -> BusyBar(busy!!)
+                    notice != null -> NoticeBar(notice!!) { state.dismissNotice() }
+                }
+                MiniPlayer(app, onOpen = onMini)
             }
         },
     ) { padding ->
@@ -340,243 +536,227 @@ fun LibraryScreen(
             Welcome(onPickTree, Modifier.padding(padding))
             return@Scaffold
         }
-
-        // Последняя книга - наверх и крупно: в девяти случаях из десяти
-        // приложение открывают, чтобы продолжить именно её. Она могла быть и
-        // с сервера - ищется в обоих списках.
-        val lastId = app.positions.lastBook()
-        val last = remember(books, serverBooks, lastId) { state.bookById(lastId) }
-        val shownBooks: List<Book> = remember(entries) { entries.map { it.book } }
-        val progress = remember(shownBooks, last, rev) {
-            (shownBooks + listOfNotNull(last)).associate { it.id to progressOf(app, it) }
-        }
-        // Отобрана серия - на полке только она, целиком: «Продолжить» не
-        // выдёргивает из неё книгу наверх, порядок - по номерам.
-        val seriesKey = seriesPick?.let(BookMeta::key)
-        val base = remember(shownBooks, seriesKey) {
-            if (seriesKey == null) shownBooks
-            else shownBooks.filter { b -> seriesOf(b)?.name?.let(BookMeta::key) == seriesKey }
-        }
-        val top = last.takeIf { seriesKey == null && !searching }
-        // Свёрнутые группы - по ключу: серия или фамилия.
-        var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
-        val counts = remember(progress, base) {
-            Shelf.entries.associateWith { sh -> base.count { sh.holds(progress.getValue(it.id)) } }
-        }
-        val order = shelfOrder(prefs.shelfSort, progress, ::seriesOf, ::surnameOf, ::addedOf)
-        // Группы - поверх порядка; внутри отобранной серии и в поиске их нет.
-        val grouping = if (seriesKey != null) Settings.GROUP_NONE else prefs.shelfGroup
-        val shown = remember(base, progress, shelf, seriesKey, prefs.shelfSort, addedDates) {
-            base.filter { shelf.holds(progress.getValue(it.id)) }
-                .sortedWith(
-                    if (seriesKey != null) compareBy<Book>({ BookMeta.order(seriesOf(it)?.number) }).then(TitleOrder)
-                    else order
-                )
-        }
-        // Книга из «Продолжить» во второй раз на полке не нужна - разве что в
-        // группе: там она стоит на своём месте в серии или у автора.
-        val groups: List<ShelfGroup> = remember(shown, grouping, top, progress) {
-            groupShelf(shown, grouping, ::seriesOf, ::surnameOf, skipLoose = top?.id) { groupNote(it, progress) }
-        }
-        val headed = groups.filter { it.title != null }
-        // Поиск - по всей полке, мимо полок-чипов и групп: название, автор,
-        // серия, имя папки; каждое слово запроса где-нибудь да есть.
-        val found = remember(shownBooks, query, prefs.shelfSort, progress, addedDates) {
-            if (!searching) emptyList()
-            else shownBooks.filter { matchesShelfQuery(it, seriesOf(it)?.name, query) }.sortedWith(order)
-        }
-
-        // Книга на полке - плиткой или строкой; одна и та же в простом порядке и в группах.
-        val bookCell: @Composable (Book) -> Unit = { book ->
-            val entry = entryOf[book.id] ?: ShelfEntry(book, null, book.takeIf { it.onPhone })
-            // Тап - карточка книги (16.11.2026): сперва посмотреть, о чём она, потом
-            // открыть. Раньше тап сразу уводил в плеер, а карточка пряталась за
-            // долгим нажатием. «Продолжить» наверху открывает книгу сразу.
-            val onClick = { menuFor = entry }
-            val onLongClick = { menuFor = entry }
-            val note = if (phoneOnly(entry)) "только на телефоне" else null
-            val has = contents[book.id] ?: contentsOf(entry)
-            if (listView) {
-                BookRow(
-                    app = app,
-                    book = book,
-                    progress = progress.getValue(book.id),
-                    badge = badgeOf(entry),
-                    note = note,
-                    has = has,
-                    format = formatOf(entry, has),
-                    series = seriesOf(book),
-                    onSeries = pickSeries,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
-            } else {
-                BookTile(
-                    app = app,
-                    book = book,
-                    progress = progress.getValue(book.id),
-                    badge = badgeOf(entry),
-                    note = note,
-                    has = has,
-                    series = seriesOf(book),
-                    onSeries = pickSeries,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // Связь с библиотекой - строкой (П6).
+            if (prefs.cloudReady && !searching) {
+                serverLine(index, serverStatus)?.let { (text, trouble) ->
+                    ServerLine(
+                        text = text,
+                        trouble = trouble,
+                        loading = serverStatus == ServerLibrary.Status.Loading && index == null,
+                        onRetry = if (trouble) { { app.scope.launch { app.server.refresh() } } } else null,
+                        onDetails = { serverDetails = true },
+                    )
+                }
             }
-        }
 
-        Refreshable(
-            enabled = prefs.cloudReady && !prefs.readerEink,
-            refreshing = serverStatus == ServerLibrary.Status.Loading,
-            onRefresh = {
-                app.scope.launch { app.server.refresh() }
-                state.rescan()
-            },
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-            LazyVerticalGrid(
-                // Список - строками во всю ширину; на раскрытом экране - в две колонки.
-                columns = GridCells.Adaptive(if (listView) ROW_MIN else TILE_MIN),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(if (listView) 10.dp else 18.dp),
-            ) {
-                // Новая версия - первой строкой: чтобы обновиться, не надо ничего
-                // никуда закидывать, довольно одной кнопки.
-                (update as? ru.zf.slushalka.update.Updater.Status.Ready)?.let { ready ->
-                    item(key = "update", span = { GridItemSpan(maxLineSpan) }) {
-                        UpdateCard(ready.update.versionName) {
-                            scope.launch { app.updater.downloadAndInstall(ready.update) }
+            when {
+                searching -> SearchResults(
+                    app = app,
+                    query = query,
+                    found = remember(allBooks, query, prefs.shelfSort) {
+                        if (query.isBlank()) emptyList()
+                        else allBooks.filter { matchesShelfQuery(it, seriesOf(it)?.name, query) }.sortedWith(order)
+                    },
+                    progress = ::pr,
+                    audio = { has(it).audio },
+                    eink = eink,
+                    onBook = { menuFor = entry(it) },
+                    onLong = { quickFor = entry(it) },
+                    onFlibusta = { onCatalogSearch(query) },
+                )
+
+                page != null -> {
+                    val (_, cells) = pageOf(page)
+                    Column(Modifier.fillMaxSize()) {
+                        if (page == PAGE_ALL && categories.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilterChip(selected = catPick == null, onClick = { catPick = null }, label = { Text("Все · ${base.size}") })
+                                categories.forEach { (name, list) ->
+                                    FilterChip(
+                                        selected = catPick.equals(name, true),
+                                        onClick = { catPick = if (catPick.equals(name, true)) null else name },
+                                        label = { Text("$name · ${list.size}") },
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-                (update as? ru.zf.slushalka.update.Updater.Status.Downloading)?.let { d ->
-                    item(key = "downloading", span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                            Text("Качаю новую версию: ${d.percent}%", style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { d.percent / 100f },
-                                modifier = Modifier.fillMaxWidth(),
+                        if (cells.isEmpty()) {
+                            Text(
+                                "Здесь пока пусто.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
                             )
+                        } else if (eink) {
+                            EinkShelf(cells, listView, page + catPick + prefs.shelfSort + prefs.shelfGroup, Modifier.weight(1f).padding(horizontal = 16.dp), cellView)
+                        } else {
+                            ShelfGrid(cells, listView, cellView, Modifier.weight(1f))
                         }
                     }
                 }
-                // Доля скачивания - на обложке; сюда - только оборвавшееся: его видно и после.
-                transfer?.takeIf { it.error != null }?.let { tr ->
-                    item(key = "transfer", span = { GridItemSpan(maxLineSpan) }) { TransferCard(app, tr) }
-                }
-                if (entries.isNotEmpty()) {
-                    item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
-                        ShelfSearch(query) { query = it }
-                    }
-                }
-                if (searching) {
-                    items(found, key = { it.id }) { book -> bookCell(book) }
-                    if (found.isEmpty()) {
-                        item(key = "nothing", span = { GridItemSpan(maxLineSpan) }) {
-                            Column {
+
+                eink -> EinkHome(
+                    app = app,
+                    hero = nowBooks.firstOrNull(),
+                    heroProgress = nowBooks.firstOrNull()?.let(::pr),
+                    canListen = ::canListen,
+                    canRead = ::canRead,
+                    onCard = { menuFor = entry(it) },
+                    onRead = ::read,
+                    onListen = ::listen,
+                    tabs = buildList {
+                        if (nowBooks.isNotEmpty()) add(PAGE_NOW to "Читаю · ${nowBooks.size}")
+                        add(PAGE_ALL to "Все · ${base.size}")
+                        if (newBooks.isNotEmpty()) add(PAGE_NEW to "Новые")
+                        if (doneBooks.isNotEmpty()) add(PAGE_DONE to "Прочитано")
+                        if (laterBooks.isNotEmpty()) add(PAGE_LATER to "Отложено · ${laterBooks.size}")
+                        if (seriesList.isNotEmpty()) add(PAGE_SERIES to "Серии")
+                        categories.forEach { (name, list) -> add("cat:$name" to "$name · ${list.size}") }
+                    },
+                    tab = einkTab,
+                    onTab = { einkTab = it },
+                    only = if (onlyKeys.isNotEmpty()) prefs.shelfOnlyName to prefs.shelfOnlyOn else null,
+                    onOnly = { on -> scope.launch { app.settings.setShelfOnlyOn(on) } },
+                    cells = pageOf(einkTab).second,
+                    listView = listView,
+                    resetKey = einkTab + onlyActive + prefs.shelfSort,
+                    cellView = cellView,
+                    updates = { UpdateBlock(app, update, transfer) },
+                )
+
+                entries.isEmpty() -> Text(
+                    "Книг пока нет. Книга - это папка с mp3 внутри; текст (fb2 или epub) и " +
+                        "обложку клади туда же. Или найди книгу во Флибусте - глобус сверху.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+
+                else -> Refreshable(
+                    enabled = prefs.cloudReady,
+                    refreshing = serverStatus == ServerLibrary.Status.Loading,
+                    onRefresh = {
+                        app.scope.launch { app.server.refresh() }
+                        state.rescan()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        item(key = "updates") { Box(Modifier.padding(horizontal = 16.dp)) { UpdateBlock(app, update, transfer) } }
+
+                        // ------------------------------------ читаю сейчас (П1, П2)
+                        if (nowBooks.isNotEmpty() || laterBooks.isNotEmpty()) {
+                            item(key = "now-label") {
+                                ShelfLabel(
+                                    "Читаю сейчас",
+                                    more = if (laterBooks.isNotEmpty()) "ещё ${laterBooks.size} отложено" else null,
+                                    onMore = { push(PAGE_LATER) },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                        }
+                        nowBooks.firstOrNull()?.let { hero ->
+                            item(key = "hero") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    HeroCard(
+                                        app, hero, pr(hero), eink,
+                                        canListen = canListen(hero),
+                                        canRead = canRead(hero),
+                                        onCard = { menuFor = entry(hero) },
+                                        onRead = { read(hero) },
+                                        onListen = { listen(hero) },
+                                        onRemind = if (pr(hero).canRemind) { { remind(entry(hero).local ?: hero) } } else null,
+                                    )
+                                }
+                            }
+                        }
+                        if (nowBooks.size > 1) {
+                            item(key = "now-row") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(top = 12.dp),
+                                ) {
+                                    items(nowBooks.drop(1), key = { it.id }) { b ->
+                                        NowMini(
+                                            app, b, pr(b), has(b).audio, eink,
+                                            onClick = { continueBook(b) },
+                                            onLongClick = { quickFor = entry(b) },
+                                            width = 84.dp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (nowBooks.isEmpty() && laterBooks.isNotEmpty()) {
+                            item(key = "now-empty") {
                                 Text(
-                                    "На полке такого нет.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    "За месяц ничего не начато - отложенное ждёт по ссылке справа.",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
                                 )
-                                TextButton(onClick = onCatalog) {
-                                    Icon(Glyphs.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Поискать во Флибусте")
+                            }
+                        }
+
+                        // ------------------------------------ своя полка устройства (П7)
+                        if (onlyKeys.isNotEmpty()) {
+                            item(key = "only") {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = prefs.shelfOnlyOn,
+                                        onClick = { scope.launch { app.settings.setShelfOnlyOn(true) } },
+                                        label = { Text("${prefs.shelfOnlyName} · ${allBooks.count(::inOnly)}") },
+                                    )
+                                    FilterChip(
+                                        selected = !prefs.shelfOnlyOn,
+                                        onClick = { scope.launch { app.settings.setShelfOnlyOn(false) } },
+                                        label = { Text("Вся библиотека · ${allBooks.size}") },
+                                    )
                                 }
                             }
                         }
-                    }
-                    return@LazyVerticalGrid
-                }
-                seriesPick?.let { name ->
-                    item(key = "series", span = { GridItemSpan(maxLineSpan) }) {
-                        SeriesBar(name, base.size) { seriesPick = null }
-                    }
-                }
-                if (top != null) {
-                    item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
-                        ContinueCard(
-                            app, top, progress.getValue(top.id), prefs.recapAfterHours,
-                            onOpen = open, onRead = onRead, onRemind = remind,
-                            onCard = { entryOf[top.id]?.let { menuFor = it } ?: run { menuFor = ShelfEntry(top, null, top.takeIf { it.onPhone }) } },
-                        )
-                    }
-                }
-                if (prefs.cloudReady) {
-                    serverNote(index, serverStatus)?.let { note ->
-                        item(key = "server-note", span = { GridItemSpan(maxLineSpan) }) {
-                            ServerNote(app, note, index, serverStatus, prefs, onSettings, onCloud)
-                        }
-                    }
-                }
-                if (entries.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            "Книг пока нет. Книга - это папка с mp3 внутри; текст (fb2 или epub) и " +
-                                "обложку клади туда же. Или найди книгу во Флибусте - глобус сверху.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    item(key = "shelves", span = { GridItemSpan(maxLineSpan) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { ShelfChips(shelf, counts) { shelf = it } }
-                            // Группы - свернуть разом или развернуть: обзор серий одним экраном.
-                            if (headed.size > 1) {
-                                val allFolded = headed.all { it.key in collapsed }
-                                TextButton(onClick = {
-                                    collapsed = if (allFolded) emptyList() else headed.map { it.key }
-                                }) { Text(if (allFolded) "Развернуть" else "Свернуть") }
-                            }
-                            // Внутри серии порядок один - по номерам: выбор порядка там не нужен.
-                            if (seriesKey == null) {
-                                SortButton(
-                                    prefs.shelfSort,
-                                    prefs.shelfGroup,
-                                    onSort = { v -> scope.launch { app.settings.setShelfSort(v) } },
-                                    onGroup = { v -> scope.launch { app.settings.setShelfGroup(v) } },
-                                )
-                            }
-                            // Плитки или список - значок того, во что переключит.
-                            IconButton(onClick = {
-                                scope.launch {
-                                    app.settings.setShelfLayout(if (listView) Settings.LAYOUT_GRID else Settings.LAYOUT_LIST)
+
+                        // ------------------------------------ ряды витрины
+                        fun row(key: String, title: String, more: String?, onMore: (() -> Unit)?, list: List<ShelfCell>) {
+                            if (list.isEmpty()) return
+                            item(key = "l:$key") { ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp)) }
+                            item(key = "r:$key") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(list, key = { it.key }) { c -> cellView(c, Modifier.width(98.dp)) }
                                 }
-                            }) {
-                                Icon(
-                                    if (listView) Glyphs.GridView else Glyphs.ViewList,
-                                    contentDescription = if (listView) "Плитками" else "Списком",
-                                )
                             }
                         }
-                    }
-                }
-                groups.forEach { group ->
-                    if (group.title == null) {
-                        items(group.books, key = { it.id }) { book -> bookCell(book) }
-                        return@forEach
-                    }
-                    val folded = group.key in collapsed
-                    item(key = "g:" + group.key, span = { GridItemSpan(maxLineSpan) }) {
-                        GroupHeader(group, folded) {
-                            collapsed = if (folded) collapsed - group.key else collapsed + group.key
-                        }
-                    }
-                    if (!folded) items(group.books, key = { it.id }) { book -> bookCell(book) }
-                }
-                if (shownBooks.isNotEmpty() && shown.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            if (seriesKey != null) "Книг этой серии нет." else shelf.empty,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        row("new", "Новое в библиотеке", "все", { push(PAGE_NEW) }, newBooks.take(ROW_MAX).map { ShelfCell.One(it) })
+                        row(
+                            "series", "Серии", "все ${seriesList.size}", { push(PAGE_SERIES) },
+                            seriesList.take(ROW_MAX).map { (n, l) -> ShelfCell.Stack(n, l) },
                         )
+                        categories.forEach { (name, list) ->
+                            row("cat:$name", name, "${list.size}", { push("cat:$name") }, list.take(ROW_MAX).map { ShelfCell.One(it) })
+                        }
+                        row("done", "Прочитано", "${doneBooks.size}", { push(PAGE_DONE) }, doneBooks.take(ROW_MAX).map { ShelfCell.One(it) })
+
+                        item(key = "all") {
+                            FilledTonalButton(
+                                onClick = { push(PAGE_ALL) },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+                            ) {
+                                Icon(Glyphs.LibraryBooks, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Вся библиотека · ${base.size}")
+                            }
+                        }
                     }
                 }
             }
@@ -589,52 +769,69 @@ fun LibraryScreen(
         entryOf[id]?.let { menuFor = it; onCardShown() }
     }
 
+    quickFor?.let { e ->
+        QuickSheet(app, e.book, quickOf(e)) { quickFor = null }
+    }
+
+    if (serverDetails) {
+        AlertDialog(
+            onDismissRequest = { serverDetails = false },
+            title = { Text("Домашняя библиотека") },
+            text = {
+                ServerNote(app, serverNote(index, serverStatus) ?: "Библиотека на связи.", index, serverStatus, prefs, {
+                    serverDetails = false; onSettings()
+                }, { serverDetails = false; onCloud() })
+            },
+            confirmButton = { TextButton(onClick = { serverDetails = false }) { Text("OK") } },
+        )
+    }
+
     menuFor?.let { picked ->
         // Карточка живёт, пока на неё смотрят: книга могла докачаться или
         // лишиться копии - берём свежую запись полки, а не ту, что тапнули.
-        val entry = entryOf[picked.book.id] ?: picked
-        val book = entry.book
-        val sb = entry.server
+        val e = entryOf[picked.book.id] ?: picked
+        val book = e.book
+        val sb = e.server
         val idx = index
-        val down = downloading(entry)
-        val v = verdictOf(entry)
-        val progress = progressOf(app, book)
-        val target = entry.local ?: book
+        val down = downloading(e)
+        val v = verdictOf(e)
+        val p = progressOf(app, book)
+        val target = e.local ?: book
         BookCard(
             app = app,
-            entry = entry,
-            progress = progress,
-            has = contents[book.id] ?: contentsOf(entry),
-            where = whereLine(entry, v, uploads[entry.local?.phoneKey], down, library),
+            entry = e,
+            progress = p,
+            has = has(book),
+            where = whereLine(e, v, uploads[e.local?.phoneKey], down, library),
             series = seriesOf(book),
             places = placesOf(app, book),
             onBack = { menuFor = null },
-            onSeries = { name -> menuFor = null; pickSeries(name) },
-            onListen = if (book.hasAudio || sb?.audio?.isNotEmpty() == true) { { menuFor = null; open(target) } } else null,
-            onRead = if (book.hasText || sb?.mainText != null) {
-                {
-                    menuFor = null
-                    if (!target.onPhone && !app.shelf.online()) {
-                        state.say("Нет связи с библиотекой: книга не скачана - её можно открыть, когда появится сеть")
-                    } else onRead(target)
-                }
-            } else null,
-            onRemind = if (progress.canRemind) { { menuFor = null; remind(target) } } else null,
-            onRazbor = razborOf(target)?.let { go -> { menuFor = null; go() } },
+            onSeries = { name -> menuFor = null; searching = false; push("ser:$name") },
+            onListen = if (canListen(book)) { { menuFor = null; listen(book) } } else null,
+            onRead = if (canRead(book)) { { menuFor = null; read(book) } } else null,
+            onRemind = if (p.canRemind) { { menuFor = null; remind(target) } } else null,
+            onGuide = if (canRead(book)) { { menuFor = null; guard(target) { onGuide(target) } } } else null,
             onNote = { n ->
                 menuFor = null
                 state.jumpTo(n.start)
                 onRead(target)
             },
+            onShelve = when {
+                p.now -> { { state.setShelved(book.id, true) } }
+                p.later -> { { state.setShelved(book.id, false) } }
+                else -> null
+            },
+            onFinished = { on -> state.setFinished(book.id, on) },
+            onMini = { n -> menuFor = null; onMini(n) },
             removedNote = v?.takeIf { it.removed }?.note,
             onRemoveLibrary = if (sb != null && idx != null) {
-                { alsoPhone -> menuFor = null; state.removeFromLibrary(book, entry.local, alsoPhone) }
+                { alsoPhone -> menuFor = null; state.removeFromLibrary(book, e.local, alsoPhone) }
             } else null,
             voice = if (app.nightVoice.canOrder(book)) { { VoiceOrderBlock(app, book) } } else null,
-            onTalk = if (book.hasText && (progress.done || progress.started)) { { menuFor = null; onTalk(target) } } else null,
+            onTalk = if (book.hasText && (p.done || p.started)) { { menuFor = null; onTalk(target) } } else null,
             // Скачать - что можно: целиком, только текст, докачать звук.
             downloads = if (sb == null || idx == null || down != null) emptyList() else buildList {
-                when (entry.copy) {
+                when (e.copy) {
                     Copy.NONE -> {
                         add("Скачать целиком · ${formatBytes(sb.audioBytes + sb.textBytes)}" to {
                             app.cloudBooks.download(sb.folder, idx.booksDir)
@@ -647,7 +844,7 @@ fun LibraryScreen(
                     }
                     Copy.TEXT -> if (sb.audio.isNotEmpty()) {
                         add("Докачать звук · ${formatBytes(sb.audioBytes)}" to {
-                            app.cloudBooks.download(sb.folder, idx.booksDir, into = entry.local)
+                            app.cloudBooks.download(sb.folder, idx.booksDir, into = e.local)
                         })
                     }
                     Copy.FULL -> {}
@@ -657,25 +854,231 @@ fun LibraryScreen(
             onStopDownload = if (down != null) { { app.cloudBooks.cancel() } } else null,
             // Облако без библиотеки (Яндекс.Диск) - выгрузить можно рукой; в
             // домашнюю библиотеку книга с телефона уезжает сама, по сверке.
-            onUpload = if (prefs.cloudReady && idx == null && entry.local?.onPhone == true && !book.streams) {
-                { app.cloudBooks.upload(entry.local) }
+            onUpload = if (prefs.cloudReady && idx == null && e.local?.onPhone == true && !book.streams) {
+                { app.cloudBooks.upload(e.local) }
             } else null,
-            onDeletePhone = if (entry.local?.onPhone == true) { { deleteAsk = entry } } else null,
+            onDeletePhone = if (e.local?.onPhone == true) { { deleteAsk = e } } else null,
         )
     }
 
-    deleteAsk?.let { entry ->
-        val local = entry.local ?: return@let
+    deleteAsk?.let { e ->
+        val local = e.local ?: return@let
         DeleteDialog(
             book = local,
-            onServer = entry.server != null,
-            loses = verdictOf(entry)?.need.orEmpty(),
+            onServer = e.server != null,
+            loses = verdictOf(e)?.need.orEmpty(),
             // Книги без библиотеки после удаления нет вовсе - карточка с ней закрывается.
-            onConfirm = { deleteAsk = null; if (entry.server == null) menuFor = null; state.deleteFromPhone(local) },
+            onConfirm = { deleteAsk = null; if (e.server == null) menuFor = null; state.deleteFromPhone(local) },
             onClose = { deleteAsk = null },
         )
     }
+}
 
+/** Страницы полки за витриной. */
+private const val PAGE_ALL = "all"
+private const val PAGE_NOW = "now"
+private const val PAGE_LATER = "later"
+private const val PAGE_NEW = "new"
+private const val PAGE_DONE = "done"
+private const val PAGE_SERIES = "series"
+
+/** Книг в ряду витрины: дальше - «все». */
+private const val ROW_MAX = 14
+
+/** Самая узкая плитка сетки: на телефоне выходит три в ряд, на раскрытом - пять-шесть. */
+private val TILE_MIN = 104.dp
+
+/** Строка списка не уже этого: на телефоне одна колонка, на раскрытом - две. */
+private val ROW_MIN = 330.dp
+
+/** Сетка страницы на телефоне: плитки или строки, заголовки групп - во всю ширину. */
+@Composable
+private fun ShelfGrid(cells: List<ShelfCell>, listView: Boolean, cellView: @Composable (ShelfCell, Modifier) -> Unit, modifier: Modifier) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(if (listView) ROW_MIN else TILE_MIN),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (listView) 10.dp else 18.dp),
+    ) {
+        items(cells, key = { it.key }, span = { if (it is ShelfCell.Head) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { c ->
+            cellView(c, Modifier)
+        }
+    }
+}
+
+/** Сетка страницами на электронной бумаге (П8): ряды по ширине экрана. */
+@Composable
+private fun EinkShelf(
+    cells: List<ShelfCell>,
+    listView: Boolean,
+    resetKey: Any,
+    modifier: Modifier,
+    cellView: @Composable (ShelfCell, Modifier) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val cols = if (listView) (maxWidth / ROW_MIN).toInt().coerceAtLeast(1) else (maxWidth / TILE_MIN).toInt().coerceIn(3, 8)
+        val tileW = (maxWidth - 12.dp * (cols - 1)) / cols
+        val rowH = if (listView) 84.dp else tileW / COVER_RATIO + 78.dp
+        PagedShelf(cells, cols, rowH, resetKey, Modifier.fillMaxSize(), cellView)
+    }
+}
+
+/**
+ * Полка на электронной бумаге - стопка Б страницами: книга, которую читаешь,
+ * вкладки (Читаю, Все, Новые, Прочитано, Отложено, Серии, категории), своя
+ * полка устройства чипом и сетка без прокрутки.
+ */
+@Composable
+private fun EinkHome(
+    app: SlushalkaApp,
+    hero: Book?,
+    heroProgress: Progress?,
+    canListen: (Book) -> Boolean,
+    canRead: (Book) -> Boolean,
+    onCard: (Book) -> Unit,
+    onRead: (Book) -> Unit,
+    onListen: (Book) -> Unit,
+    tabs: List<Pair<String, String>>,
+    tab: String,
+    onTab: (String) -> Unit,
+    only: Pair<String, Boolean>?,
+    onOnly: (Boolean) -> Unit,
+    cells: List<ShelfCell>,
+    listView: Boolean,
+    resetKey: Any,
+    cellView: @Composable (ShelfCell, Modifier) -> Unit,
+    updates: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        updates()
+        if (hero != null && heroProgress != null) {
+            Spacer(Modifier.height(8.dp))
+            HeroCard(
+                app, hero, heroProgress, eink = true,
+                canListen = canListen(hero), canRead = canRead(hero),
+                onCard = { onCard(hero) }, onRead = { onRead(hero) }, onListen = { onListen(hero) }, onRemind = null,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (only != null) {
+                FilterChip(selected = only.second, onClick = { onOnly(!only.second) }, label = { Text(only.first) })
+            }
+            tabs.forEach { (k, label) ->
+                FilterChip(selected = tab == k, onClick = { onTab(k) }, label = { Text(label) })
+            }
+        }
+        if (cells.isEmpty()) {
+            Text("Здесь пока пусто.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+        } else {
+            EinkShelf(cells, listView, resetKey, Modifier.weight(1f), cellView)
+        }
+    }
+}
+
+/** Новая версия и оборвавшаяся передача - сверху полки, одной строкой каждая. */
+@Composable
+private fun UpdateBlock(
+    app: SlushalkaApp,
+    update: ru.zf.slushalka.update.Updater.Status?,
+    transfer: ru.zf.slushalka.data.CloudBooks.Transfer?,
+) {
+    val scope = rememberCoroutineScope()
+    Column {
+        (update as? ru.zf.slushalka.update.Updater.Status.Ready)?.let { ready ->
+            Spacer(Modifier.height(8.dp))
+            UpdateCard(ready.update.versionName) { scope.launch { app.updater.downloadAndInstall(ready.update) } }
+        }
+        (update as? ru.zf.slushalka.update.Updater.Status.Downloading)?.let { d ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Text("Качаю новую версию: ${d.percent}%", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(progress = { d.percent / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        // Доля скачивания - на обложке; сюда - только оборвавшееся: его видно и после.
+        transfer?.takeIf { it.error != null }?.let { tr ->
+            Spacer(Modifier.height(8.dp))
+            TransferCard(app, tr)
+        }
+    }
+}
+
+/** Плитки или список - значок того, во что переключит. */
+@Composable
+private fun LayoutButton(listView: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(if (listView) Glyphs.GridView else Glyphs.ViewList, contentDescription = if (listView) "Плитками" else "Списком")
+    }
+}
+
+/**
+ * Поиск лупой (П5): книги полки строками по мере набора, а под ними - тот же
+ * запрос во Флибусте одним касанием. Раньше было два значка для двух поисков.
+ */
+@Composable
+private fun SearchResults(
+    app: SlushalkaApp,
+    query: String,
+    found: List<Book>,
+    progress: (Book) -> Progress,
+    audio: (Book) -> Boolean,
+    eink: Boolean,
+    onBook: (Book) -> Unit,
+    onLong: (Book) -> Unit,
+    onFlibusta: () -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (query.isBlank()) {
+            item {
+                Text(
+                    "Ищет по названию, автору и серии - по всей библиотеке. Чего нет - найдётся во Флибусте.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@LazyColumn
+        }
+        if (found.isEmpty()) {
+            item { Text("На полке такого нет.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            item { Text("На полке · ${found.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        items(found, key = { it.id }) { b ->
+            ShelfRow(app, b, progress(b), audio(b), null, eink, onClick = { onBook(b) }, onLongClick = { onLong(b) })
+        }
+        item {
+            Card(
+                onClick = onFlibusta,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Glyphs.TravelExplore, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Искать во Флибусте", style = MaterialTheme.typography.titleSmall)
+                        Text("«${query.trim()}» - скачается на эту же полку", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Glyphs.ChevronRight, contentDescription = null)
+                }
+            }
+        }
+    }
+}
+
+/** Строка о библиотеке под шапкой: текст и беда ли это; null - сказать нечего. */
+private fun serverLine(index: ServerLibrary.Index?, status: ServerLibrary.Status): Pair<String, Boolean>? = when {
+    status == ServerLibrary.Status.Missing -> "На сервере нет оглавления библиотеки · подробнее" to true
+    status is ServerLibrary.Status.Failed ->
+        if (index != null) "Нет связи с библиотекой · оглавление ${formatAgo(index.fetchedAt)}" to true
+        else "Библиотека не открылась · ${status.message}" to true
+    index == null -> "Читаю оглавление библиотеки…" to false
+    index.books.isEmpty() -> "В библиотеке пока пусто" to false
+    else -> null
 }
 
 /** Что у книги на телефоне: ничего, целиком или текст со звуком с сервера. */
@@ -690,11 +1093,6 @@ internal class ShelfEntry(val book: Book, val server: ServerLibrary.ServerBook?,
             return if (serverAudio && (l.streams || !l.hasAudio)) Copy.TEXT else Copy.FULL
         }
 }
-
-internal enum class BadgeKind { FULL, TEXT, DOWN, UP }
-
-/** Значок в углу обложки и его доля: качается или выгружается. */
-internal class Badge(val kind: BadgeKind, val share: Float?)
 
 /** Где книга - строкой в окне книги. */
 private fun whereLine(
@@ -822,12 +1220,6 @@ private fun NoticeBar(text: String, onClose: () -> Unit) {
     }
 }
 
-/** Самая узкая плитка: на телефоне выходит три в ряд, на раскрытом - пять-шесть. */
-private val TILE_MIN = 104.dp
-
-/** Строка списка не уже этого: на телефоне одна колонка, на раскрытом - две. */
-private val ROW_MIN = 330.dp
-
 /**
  * Где книга по пути: сколько пройдено (звуком или глазами), когда трогали,
  * есть ли что напоминать.
@@ -839,7 +1231,24 @@ internal data class Progress(
     val touchedAt: Long,
     /** Есть текст и уже пройдено достаточно, чтобы пересказ имел смысл. */
     val canRemind: Boolean,
-)
+    /** Отложена рукой и с тех пор не тронута (П2). */
+    val shelved: Boolean = false,
+) {
+    /**
+     * В «Читаю сейчас»: начата, не отложена и тронута за последние 30 дней.
+     * Начатая и брошенная месяц назад уходит в «Отложено» сама - иначе «В
+     * процессе» превращается в кладбище (на Pixel - 41 место, многие на минуту).
+     */
+    val now: Boolean
+        get() = started && !shelved && touchedAt > System.currentTimeMillis() - STALE_MS
+
+    /** «Отложено»: начата, но отложена рукой или не тронута месяц. */
+    val later: Boolean get() = started && !now
+
+    companion object {
+        const val STALE_MS = 30L * 24 * 3600_000
+    }
+}
 
 internal fun progressOf(app: SlushalkaApp, book: Book): Progress {
     val st = app.state.stateOf(book.id)
@@ -857,22 +1266,8 @@ internal fun progressOf(app: SlushalkaApp, book: Book): Progress {
         done = done,
         touchedAt = st.updatedAt,
         canRemind = book.hasText && (st.absMs > 5 * 60_000 || st.readChar > 3 * Settings.PAGE_CHARS),
+        shelved = st.shelved,
     )
-}
-
-/** Полки: всё, в процессе, не начатые, пройденные. */
-private enum class Shelf(val label: String, val empty: String) {
-    ALL("Все", ""),
-    NOW("В процессе", "Ничего не начато - самое время."),
-    NEW("Новые", "Непочатых книг нет. Глобус сверху - Флибуста."),
-    DONE("Прочитано", "Пока ничего не дочитано до конца.");
-
-    fun holds(p: Progress): Boolean = when (this) {
-        ALL -> true
-        NOW -> p.started
-        NEW -> !p.started && !p.done
-        DONE -> p.done
-    }
 }
 
 /** Название для порядка: кавычки и скобки впереди не в счёт, «2» раньше «10». */
@@ -930,58 +1325,6 @@ private fun groupNote(books: List<Book>, progress: Map<String, Progress>): Strin
     ).joinToString(" · ")
 }
 
-/** Поиск по своей полке: строка с лупой и крестиком; «Найти» на клавиатуре прячет её. */
-@Composable
-private fun ShelfSearch(query: String, onChange: (String) -> Unit) {
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    androidx.compose.material3.OutlinedTextField(
-        value = query,
-        onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
-        // Подсказка в одну строку: длинная переносилась, и поле вырастало в
-        // пол-экрана над полкой (16.11.2026, видно на живом экране).
-        placeholder = { Text("Найти на полке", maxLines = 1) },
-        textStyle = MaterialTheme.typography.bodyLarge,
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = if (query.isNotEmpty()) {
-            {
-                IconButton(onClick = { onChange("") }) {
-                    Icon(Icons.Default.Close, contentDescription = "Очистить")
-                }
-            }
-        } else null,
-        singleLine = true,
-        shape = RoundedCornerShape(28.dp),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-            imeAction = androidx.compose.ui.text.input.ImeAction.Search,
-        ),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-    )
-}
-
-/** Заголовок группы: стрелка, имя, сколько книг; нажатие сворачивает и разворачивает. */
-@Composable
-private fun GroupHeader(group: ShelfGroup, folded: Boolean, onToggle: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onToggle)
-            .padding(top = 10.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Default.KeyboardArrowDown,
-            contentDescription = if (folded) "Развернуть" else "Свернуть",
-        )
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            Text(group.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(group.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 /** Порядок и группы: один значок, в меню - два раздела с галочкой у выбранного. */
 @Composable
 private fun SortButton(sort: String, group: String, onSort: (String) -> Unit, onGroup: (String) -> Unit) {
@@ -1034,26 +1377,6 @@ private fun booksWord(n: Int, where: String): String {
     return "$n $word $where"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ShelfChips(shelf: Shelf, counts: Map<Shelf, Int>, onPick: (Shelf) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Shelf.entries.forEach { sh ->
-            val n = counts[sh] ?: 0
-            // Пустые полки, кроме «Все», не показываем: чип без книг - шум.
-            if (sh != Shelf.ALL && n == 0 && sh != shelf) return@forEach
-            FilterChip(
-                selected = sh == shelf,
-                onClick = { onPick(sh) },
-                label = { Text("${sh.label} · $n") },
-            )
-        }
-    }
-}
-
 @Composable
 private fun Welcome(onPickTree: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
@@ -1085,421 +1408,14 @@ private fun BusyBar(text: String) {
 }
 
 /**
- * Продолжить: крупная обложка, где остановился, сколько осталось и давно ли
- * открывал. Рядом с книгой - «Напомнить»: после перерыва пересказ до места,
- * где остановился, - тем же листом, что в читалке. Открывает книгу на своём
- * месте, но не заводит: пуск - рукой, как у любой другой.
- */
-@Composable
-private fun ContinueCard(
-    app: SlushalkaApp,
-    book: Book,
-    progress: Progress,
-    recapAfterHours: Int,
-    onOpen: (Book) -> Unit,
-    onRead: (Book) -> Unit,
-    onRemind: (Book) -> Unit,
-    onCard: () -> Unit,
-) {
-    val st = app.state.stateOf(book.id)
-    val left = (book.totalMs - st.absMs).coerceAtLeast(0)
-    // Давно не открывал - напоминание выходит вперёд, а не прячется в меню.
-    val away = st.updatedAt > 0 && System.currentTimeMillis() - st.updatedAt > recapAfterHours * 3600_000L
-    // Продолжают тем, чем занимались последним: читал - читалкой, слушал -
-    // плеером (16.11.2026; раньше книга со звуком всегда открывалась плеером).
-    val reading = book.hasText && (!book.hasAudio || st.readAt > st.listenAt)
-    val go = { if (reading) onRead(book) else onOpen(book) }
-    val c = MaterialTheme.colorScheme
-    Card(
-        onClick = go,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = c.surfaceContainerLowest,
-            contentColor = c.onSurface,
-        ),
-        border = androidx.compose.foundation.BorderStroke(if (app.state.prefs.value.readerEinkLow) 1.dp else 0.6.dp, c.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            // Обложка - вход в карточку книги: о чём она, заметки, разбор.
-            CoverTile(
-                app, book,
-                Modifier
-                    .width(96.dp)
-                    .aspectRatio(COVER_RATIO)
-                    .shadow(8.dp, RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onCard),
-            )
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (reading) "ПРОДОЛЖИТЬ ЧИТАТЬ" else "ПРОДОЛЖИТЬ СЛУШАТЬ",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    shownTitle(book.title),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (book.author.isNotBlank()) {
-                    Text(
-                        book.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { progress.share },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    when {
-                        reading -> if (st.readChar > 0) {
-                            "стр. ${st.readChar / Settings.PAGE_CHARS + 1}" +
-                                if (progress.share > 0f) " · ${(progress.share * 100).toInt()}%" else ""
-                        } else "текст"
-                        book.totalMs > 0 ->
-                            "${(progress.share * 100).toInt()}% · осталось ${formatLeft(left, st.speed.takeIf { it > 0 } ?: 1f)}"
-                        else -> "длительности ещё не измерены"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (st.updatedAt > 0) {
-                    Text(
-                        if (away) "не открывал ${formatAgo(st.updatedAt).removeSuffix(" назад")}"
-                        else "открывал ${formatAgo(st.updatedAt)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (away) c.tertiary else c.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = go, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                        Icon(if (reading) Glyphs.AutoStories else Glyphs.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (reading) "Читать" else "Слушать")
-                    }
-                    // Второй способ - рядом, значком: книга со звуком и текстом.
-                    if (book.hasAudio && book.hasText) {
-                        IconButton(onClick = { if (reading) onOpen(book) else onRead(book) }) {
-                            Icon(
-                                if (reading) Glyphs.Headphones else Glyphs.AutoStories,
-                                contentDescription = if (reading) "Слушать" else "Читать",
-                            )
-                        }
-                    }
-                    if (progress.canRemind) {
-                        IconButton(onClick = { onRemind(book) }) {
-                            Icon(Glyphs.History, contentDescription = "Напомнить, на чём остановился", tint = if (away) c.tertiary else c.onSurface)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
  * Название для глаз: «1 - Этюд в багровых тонах» - «Этюд в багровых тонах». Номер серии сервер
  * ставит в имя папки, чтобы серия шла по порядку, а на полке он и так стоит рядом («№1»).
  */
 internal fun shownTitle(title: String): String =
     title.replace(Regex("^\\d{1,3}\\s*[-–—.]\\s+"), "").ifBlank { title }
 
-/** Пропорция плитки - книжная, 2:3: на полке стоят книги, а не альбомы. */
-private const val COVER_RATIO = 2f / 3f
-
-/**
- * Книга на полке: обложка с полоской пройденного, название, серия, автор и
- * сколько пройдено. Слева вверху на обложке - что в книге есть (текст, звук
- * чтеца или нейросети, разбор), в нижнем углу - маленький значок телефона у
- * скачанной (контуром - только текст, звук с сервера), доля - пока качается,
- * стрелка - пока выгружается в библиотеку. Долгое нажатие - окно книги.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookTile(
-    app: SlushalkaApp,
-    book: Book,
-    progress: Progress,
-    badge: Badge?,
-    /** «только на телефоне» - библиотека книгу не узнала; null - сказать нечего. */
-    note: String?,
-    has: Contents,
-    series: BookMeta.Series?,
-    onSeries: (String) -> Unit,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(COVER_RATIO)
-                .shadow(5.dp, RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp)),
-        ) {
-            CoverTile(app, book, Modifier.fillMaxSize())
-            if (progress.started) ProgressStrip(progress.share, Modifier.align(Alignment.BottomStart), 4.dp)
-            if (progress.done) {
-                Text(
-                    "✓",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
-            // Что в книге есть - видно, не открывая (08.10.2026, владелец: «прямо
-            // на самой книжке показывать, что есть текст, аудио, аудио нейросети
-            // и разбор»).
-            ContentMarks(has, onCover = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
-            // Значок - в нижнем углу, над полоской пройденного: верхние заняты «✓» и тем, что в книге есть.
-            if (badge != null) {
-                CopyBadge(badge, onCover = true, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 9.dp))
-            }
-        }
-        // Подпись - всегда три строки одной высоты (16.11.2026, владелец:
-        // «библиотека выглядит криво»): название в две строки, автор, строка
-        // состояния. Раньше у одной плитки было пять строк, у соседней две, и
-        // ряды полки шли лесенкой. Серия - в строке состояния, вся серия - в
-        // карточке книги и группой на полке.
-        Spacer(Modifier.height(8.dp))
-        Text(
-            shownTitle(book.title),
-            style = MaterialTheme.typography.titleSmall,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            book.author.ifBlank { " " },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val line = listOfNotNull(
-            series?.let { s -> s.number?.let { "№$it" } ?: s.name },
-            statusLine(book, progress).takeIf { it.isNotBlank() },
-            note,
-        ).joinToString(" · ")
-        Text(
-            line.ifBlank { " " },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (progress.started) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * Книга строкой списка: маленькая обложка, название (значок телефона - справа
- * от него), серия, автор, что в книге есть (значками и словами: текст, звук
- * чтеца или нейросети, разбор) и сколько пройдено.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookRow(
-    app: SlushalkaApp,
-    book: Book,
-    progress: Progress,
-    badge: Badge?,
-    note: String?,
-    has: Contents,
-    /** «текст + аудио · 12 ч», «только текст» - что в книге есть. */
-    format: String,
-    series: BookMeta.Series?,
-    onSeries: (String) -> Unit,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .width(56.dp)
-                .aspectRatio(COVER_RATIO)
-                .shadow(3.dp, RoundedCornerShape(6.dp))
-                .clip(RoundedCornerShape(6.dp)),
-        ) {
-            CoverTile(app, book, Modifier.fillMaxSize())
-            if (progress.started) ProgressStrip(progress.share, Modifier.align(Alignment.BottomStart), 3.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    shownTitle(book.title),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (badge != null) {
-                    Spacer(Modifier.width(6.dp))
-                    CopyBadge(badge, onCover = false, modifier = Modifier.padding(top = 1.dp))
-                }
-            }
-            if (series != null) SeriesLink(series, onSeries)
-            if (book.author.isNotBlank()) {
-                Text(
-                    book.author,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // Значки - те же, что на обложке плитки: здесь рядом со словами, так
-            // они и запоминаются.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ContentMarks(has, onCover = false)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    format,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val line = listOf(
-                if (progress.done) (if (book.hasAudio) "дослушано ✓" else "прочитано ✓")
-                else statusLine(book, progress, withSpan = false),
-                note.orEmpty(),
-            ).filter { it.isNotBlank() }.joinToString(" · ")
-            if (line.isNotBlank()) {
-                Text(
-                    line,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (progress.started) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 /** Что в книге есть: текст, звук ([machine] - озвучено нейросетью), разбор сервера. */
 internal data class Contents(val text: Boolean, val audio: Boolean, val machine: Boolean, val razbor: Boolean)
-
-/**
- * Что в книге есть - значками: книга - текст, наушники - запись чтеца,
- * наушники с искрой - озвучено нейросетью, лампочка - разбор (тот же значок,
- * что у листа «Разбор»). На обложке - белым на тёмной подложке, чтобы
- * читалось на любой картинке; в строке списка - тихим цветом рядом со словами.
- */
-@Composable
-internal fun ContentMarks(has: Contents, onCover: Boolean, modifier: Modifier = Modifier) {
-    if (!has.text && !has.audio && !has.razbor) return
-    val size = if (onCover) 14.dp else 13.dp
-    val tint = if (onCover) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-    // Искра - тёплым: нейросеть отличается от живого чтеца с первого взгляда.
-    val spark = if (onCover) Color(0xFFFFD54F) else MaterialTheme.colorScheme.tertiary
-    Row(
-        modifier.then(
-            if (onCover) {
-                Modifier
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 5.dp, vertical = 3.dp)
-            } else Modifier
-        ),
-        horizontalArrangement = Arrangement.spacedBy(if (onCover) 4.dp else 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (has.text) Icon(Glyphs.MenuBook, contentDescription = "Текст", tint = tint, modifier = Modifier.size(size))
-        if (has.audio && has.machine) {
-            Box(Modifier.size(width = size + 5.dp, height = size)) {
-                Icon(
-                    Glyphs.Headphones,
-                    contentDescription = "Аудио нейросети",
-                    tint = tint,
-                    modifier = Modifier.size(size).align(Alignment.BottomStart),
-                )
-                Icon(
-                    Glyphs.AutoAwesome,
-                    contentDescription = null,
-                    tint = spark,
-                    modifier = Modifier.size(size * 0.6f).align(Alignment.TopEnd),
-                )
-            }
-        } else if (has.audio) {
-            Icon(Glyphs.Headphones, contentDescription = "Аудио", tint = tint, modifier = Modifier.size(size))
-        }
-        if (has.razbor) Icon(Glyphs.Lightbulb, contentDescription = "Разбор", tint = tint, modifier = Modifier.size(size))
-    }
-}
-
-/**
- * Маленький значок копии: телефон закрашенный - книга на телефоне целиком,
- * контуром - только текст, звук с сервера; кружок с долей - качается;
- * стрелка вверх - уезжает в библиотеку. На обложке - на тёмной подложке,
- * чтобы читался на любой картинке.
- */
-@Composable
-internal fun CopyBadge(badge: Badge, onCover: Boolean, modifier: Modifier = Modifier) {
-    val size = if (onCover) 24.dp else 18.dp
-    val tint = if (onCover) Color.White else MaterialTheme.colorScheme.primary
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(if (onCover) Color.Black.copy(alpha = 0.55f) else Color.Transparent),
-        contentAlignment = Alignment.Center,
-    ) {
-        val share = badge.share
-        if (share != null) {
-            androidx.compose.material3.CircularProgressIndicator(
-                progress = { share },
-                modifier = Modifier.size(size - 4.dp),
-                color = tint,
-                strokeWidth = 2.dp,
-            )
-        }
-        val (glyph, label) = when (badge.kind) {
-            BadgeKind.FULL -> Glyphs.PhoneFilled to "На телефоне"
-            BadgeKind.TEXT -> Glyphs.PhoneOutline to "Текст на телефоне, звук с сервера"
-            BadgeKind.DOWN -> null to "Качается"
-            BadgeKind.UP -> Glyphs.ArrowUp to "Выгружается в библиотеку"
-        }
-        if (glyph != null) {
-            Icon(
-                glyph,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(if (share != null) size - 10.dp else size - 8.dp),
-            )
-        }
-    }
-}
 
 /** Полоска пройденного по нижнему краю обложки: видно с первого взгляда, не читая цифр. */
 @Composable
@@ -1516,67 +1432,6 @@ internal fun ProgressStrip(share: Float, modifier: Modifier, height: androidx.co
                 .fillMaxWidth(share.coerceIn(0.02f, 1f))
                 .background(MaterialTheme.colorScheme.primary),
         )
-    }
-}
-
-/** Свой процент, а нет его - длительность или «без текста». */
-internal fun statusLine(book: Book, progress: Progress, withSpan: Boolean = true): String = when {
-    progress.done -> if (book.hasAudio) "дослушано" else "прочитано"
-    progress.started -> "${(progress.share * 100).toInt().coerceAtLeast(1)}%"
-    withSpan && book.hasAudio && book.totalMs > 0 -> formatSpan(book.totalMs)
-    withSpan && !book.hasText -> "без текста"
-    else -> ""
-}
-
-/** Серия под названием - ссылкой: нажал, и на полке вся серия по порядку. */
-@Composable
-private fun SeriesLink(series: BookMeta.Series, onSeries: (String) -> Unit) {
-    Text(
-        series.name + (series.number?.let { " · $it" } ?: ""),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .clickable { onSeries(series.name) }
-            .padding(vertical = 2.dp),
-    )
-}
-
-/** Плашка отобранной серии: имя, сколько книг и крестик - снова все книги. */
-@Composable
-private fun SeriesBar(name: String, count: Int, onClear: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(start = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(
-                "СЕРИЯ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
-            )
-            Text(
-                name,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                booksWord(count, "").trim(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
-            )
-        }
-        IconButton(onClick = onClear) {
-            Icon(Icons.Default.Close, contentDescription = "Все книги", tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
     }
 }
 

@@ -297,7 +297,7 @@ fun RazborOrderPanel(app: SlushalkaApp, book: Book, text: BookText) {
 }
 
 @Composable
-private fun CardPage(r: Razbor) = Column {
+internal fun CardPage(r: Razbor) = Column {
     val c = r.card
     if (c.about.isNotBlank()) Text(c.about, style = bookBody())
     listOf("Жанр" to c.genre, "Для кого" to c.age, "Эпоха" to c.era, "Серия" to c.series)
@@ -352,7 +352,7 @@ private fun ClipControls(app: SlushalkaApp, path: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IdeaCard(idea: RazborIdea, text: BookText, onGo: (Int, Boolean) -> Unit) {
+internal fun IdeaCard(idea: RazborIdea, text: BookText, onGo: (Int, Boolean) -> Unit) {
     PaperCard {
         if (idea.title.isNotBlank()) Text(idea.title, style = MaterialTheme.typography.titleMedium)
         if (idea.idea.isNotBlank()) {
@@ -386,7 +386,7 @@ private fun IdeaCard(idea: RazborIdea, text: BookText, onGo: (Int, Boolean) -> U
  * приходят, вернувшись к книге.
  */
 @Composable
-private fun ChapterCard(ch: RazborChapter, here: Boolean, text: BookText, onGo: (Int, Boolean) -> Unit) {
+internal fun ChapterCard(ch: RazborChapter, here: Boolean, text: BookText, onGo: (Int, Boolean) -> Unit) {
     var expanded by remember(ch.chapter) { mutableStateOf(false) }
     PaperCard(onClick = { expanded = !expanded }, highlight = here) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -432,7 +432,7 @@ private fun ChapterCard(ch: RazborChapter, here: Boolean, text: BookText, onGo: 
 
 /** Запись линзы: заголовок с приговором, текст, строки, цитата и «К месту». */
 @Composable
-private fun LensCard(item: LensItem, text: BookText, onGo: (Int, Boolean) -> Unit) {
+internal fun LensCard(item: LensItem, text: BookText, onGo: (Int, Boolean) -> Unit) {
     val ref = item.ref
     PaperCard {
         if (item.title.isNotBlank() || item.verdict.isNotBlank()) {
@@ -471,7 +471,7 @@ private fun LensCard(item: LensItem, text: BookText, onGo: (Int, Boolean) -> Uni
  * скачает и разложит в библиотеку, итог придёт владельцу в Telegram.
  */
 @Composable
-private fun WishCard(app: SlushalkaApp, author: String, title: String, why: String) {
+internal fun WishCard(app: SlushalkaApp, author: String, title: String, why: String) {
     val wish = listOf(author, title).filter { it.isNotBlank() }.joinToString(" — ")
     val coroutine = rememberCoroutineScope()
     var state by remember(wish) { mutableStateOf<String?>(null) }
@@ -498,7 +498,7 @@ private fun WishCard(app: SlushalkaApp, author: String, title: String, why: Stri
     }
 }
 
-private fun lensIcon(key: String) = when (key) {
+internal fun lensIcon(key: String) = when (key) {
     "evenings" -> Glyphs.Bedtime
     "practice" -> Glyphs.Tune
     "check" -> Glyphs.ManageSearch

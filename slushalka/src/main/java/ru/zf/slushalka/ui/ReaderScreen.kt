@@ -1,5 +1,7 @@
 package ru.zf.slushalka.ui
 
+import androidx.compose.material.icons.filled.Search
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
@@ -135,6 +137,8 @@ import ru.zf.slushalka.text.BookText
 fun ReaderScreen(
     app: SlushalkaApp,
     onBack: () -> Unit,
+    /** «Назад» ведёт в плеер (пришли из него), а не на полку (Л2). */
+    backToPlayer: Boolean = false,
     onListen: () -> Unit,
     onAsk: (charOffset: Int, question: String?, quote: String?) -> Unit,
     hasMic: () -> Boolean,
@@ -576,11 +580,42 @@ fun ReaderScreen(
 
     // Озвучка этой книги: подсвечивается читаемая фраза, а страница идёт за
     // чтецом - когда фраза уходит за край экрана, читалка перелистывает к ней.
-    val speakingHere = speech.active && speech.bookId == bk.id
+    // Пересказ «за N минут» - не эта книга: его знаки к страницам отношения не имеют.
+    val speakingHere = speech.active && speech.bookId == bk.id && speech.retell == 0
     val speechRange = if (speakingHere && speech.speaking) speech.range else null
     LaunchedEffect(speech.charOffset, speakingHere, speech.speaking) {
         if (!speakingHere || !speech.speaking) return@LaunchedEffect
         if (speech.charOffset < offset || speech.charOffset >= shownEnd) target = speech.charOffset
+    }
+
+    // Запись чтеца поверх текста (29.11.2026, З3): «Слушать» в читалке не
+    // уводит на экран плеера - запись играет тут же, фраза подсвечивается по
+    // разметке «звук ↔ текст», страница листается сама, как у голоса сервера.
+    // Экран плеера остаётся для прослушивания с погашенным экраном и в машине.
+    val align by state.alignment.collectAsState()
+    var recordHere by remember(bk.id) { mutableStateOf(false) }
+    val recordOn = bk.hasAudio && play.bookId == bk.id && (play.playing || recordHere)
+    val recordChar = if (recordOn && play.playing) align?.charAt(play.absMs) else null
+    val recordRange = recordChar?.let { t.sentenceAt(it) }
+    LaunchedEffect(recordRange?.first) {
+        val at = recordRange?.first ?: return@LaunchedEffect
+        if (at < offset || at >= shownEnd) target = at
+    }
+
+    /** Слушать с этой страницы: запись - тут же, поверх текста; без записи - голос сервера. */
+    fun listenHere(from: Int = readPlace()) {
+        if (bk.hasAudio) {
+            recordHere = true
+            state.listenFrom(from)
+        } else {
+            app.readAloud.start(bk, t, from)
+        }
+    }
+
+    // «Слушать» с полки у книги без записи: голос начинает, как только встало место.
+    val voiceRequest by state.voiceRequest.collectAsState()
+    LaunchedEffect(voiceRequest, shownEnd) {
+        if (shownEnd > 0 && state.takeVoiceRequest(bk.id)) listenHere()
     }
 
     LaunchedEffect(offset, shownEnd, place) {
@@ -680,8 +715,8 @@ fun ReaderScreen(
     val notes = remember(notesRev, bk.id) { app.notes.of(bk.id) }
     val (selectionColor, noteColor) = inkColors(palette, eink)
     val ink = TextInk(
-        highlight = speechRange ?: highlightRange,
-        highlightAlpha = if (speechRange != null) SPEECH_ALPHA else highlight.value,
+        highlight = speechRange ?: recordRange ?: highlightRange,
+        highlightAlpha = if (speechRange != null || recordRange != null) SPEECH_ALPHA else highlight.value,
         selection = selection,
         notes = remember(notes) { notes.map { it.start..it.end } },
         selectionColor = selectionColor,
@@ -1075,10 +1110,10 @@ fun ReaderScreen(
                         Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Книге без записи плеер не нужен - «назад» ведёт на полку.
+                        // «Назад» - туда, откуда пришёл (Л2): с полки - на полку, из плеера - в плеер.
                         BarIcon(
                             androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
-                            if (bk.hasAudio) "К плееру" else "На полку",
+                            if (backToPlayer) "К плееру" else "На полку",
                             palette,
                             onClick = onBack,
                         )
@@ -1110,7 +1145,9 @@ fun ReaderScreen(
                             if (pageMarked) "Снять закладку" else "Закладка",
                             palette,
                         ) { toggleBookmark() }
-                        BarIcon(Glyphs.ManageSearch, "Найти по смыслу", palette) { showSearch = true }
+                        // Поиск по тексту (Ч1): слово - сразу все места, даром и без сети;
+                        // «по смыслу» - кнопкой внутри.
+                        BarIcon(androidx.compose.material.icons.Icons.Filled.Search, "Поиск", palette) { showSearch = true }
                         // «Аа» - всё, как выглядит страница, одним листом (16.11.2026).
                         BarIcon(Glyphs.TextFields, "Вид страницы", palette) { showSettings = true }
                         // Служебное о книге (картинки, разметка, карточка) - в своё
@@ -1163,10 +1200,10 @@ fun ReaderScreen(
                             },
                             onDictionary = { dictWord = quoteOf(sel) },
                             // «Нажал на абзац - "Озвучить"» (28.11.2026): с начала выделенного и дальше по книге.
-                            onSpeak = if (bk.hasAudio) null else ({
+                            onSpeak = {
                                 selection = null
-                                app.readAloud.start(bk, t, sel.first)
-                            }),
+                                listenHere(sel.first)
+                            },
                             onCopy = {
                                 clipboard.setText(androidx.compose.ui.text.AnnotatedString(quoteOf(sel)))
                                 notice = "Скопировал"
@@ -1175,6 +1212,31 @@ fun ReaderScreen(
                             onMore = { showMore = true },
                             onClear = { selection = null },
                         )
+
+                        recordOn -> {
+                            // Запись играет поверх текста: абзац назад и вперёд по разметке,
+                            // пауза, скорость, экран плеера, выключить.
+                            BookProgress(t, offset, palette, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                TextButton(onClick = { app.listening.paragraph(-1) }) { Text("‹ абзац", color = palette.fg) }
+                                PlayPauseButton(play.playing, size = 46.dp) {
+                                    // На паузе дочитал глазами дальше - запись продолжает с этой страницы.
+                                    val at = recordChar ?: align?.charAt(play.absMs)
+                                    if (!play.playing && at != null && !visible(at)) listenHere() else app.player.playPause()
+                                }
+                                TextButton(onClick = { app.listening.paragraph(+1) }) { Text("абзац ›", color = palette.fg) }
+                                Spacer(Modifier.weight(1f))
+                                BarIcon(Glyphs.Headphones, "Экран плеера", palette) { onListen() }
+                                TextButton(onClick = {
+                                    if (play.playing) app.player.playPause()
+                                    recordHere = false
+                                }) { Text("Стоп", color = palette.fg) }
+                            }
+                        }
 
                         speakingHere -> {
                             // Озвучка идёт: вместо кнопок - управление ею. Абзац назад и
@@ -1234,28 +1296,15 @@ fun ReaderScreen(
                                     modifier = Modifier.padding(horizontal = 6.dp),
                                 )
                             }
+                            // Четыре кнопки без повторов (Ч3): слушать (запись или голос
+                            // сервера - одной кнопкой), спросить, справочник (вместе с
+                            // разбором), заметки (там же - «заметка о странице»).
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                if (bk.hasAudio) {
-                                    BarAction(Glyphs.Headphones, "Слушать", palette) {
-                                        state.listenFrom(readPlace())
-                                        onListen()
-                                    }
-                                } else {
-                                    // Записи нет - читает синтез речи, с этой страницы.
-                                    BarAction(Glyphs.RecordVoiceOver, "Озвучить", palette) {
-                                        app.readAloud.start(bk, t, readPlace())
-                                    }
-                                }
-                                BarAction(Glyphs.AutoAwesome, "Claude", palette) { showClaude = true }
+                                BarAction(Glyphs.Headphones, "Слушать", palette) { listenHere() }
+                                BarAction(Glyphs.AutoAwesome, "Спросить", palette) { showClaude = true }
                                 BarAction(Glyphs.MenuBook, "Справочник", palette) {
                                     guideQuery = ""
                                     showGuide = true
-                                }
-                                // Записать мысль - одной кнопкой, без выделения (16.11.2026:
-                                // «нет никаких возможностей взять и записать коммент»).
-                                // Разбор переехал в лист Claude и в карточку книги.
-                                BarAction(androidx.compose.material.icons.Icons.Default.Create, "Заметка", palette) {
-                                    newNote(pageNoteRange(), voice = false)
                                 }
                                 BarAction(Glyphs.EditNote, "Заметки", palette, badge = notes.size) { showNotes = true }
                             }
@@ -1581,18 +1630,31 @@ fun ReaderScreen(
                     jumpTo(c.start)
                 }
             },
+            onGo = { at, exact ->
+                showGuide = false
+                jumpTo(at, light = exact)
+            },
             onClose = { showGuide = false },
         )
     }
     if (showRazbor) {
-        RazborSheet(
+        // Разбор - это справочник с вкладки «О книге» (29.11.2026: одна кнопка, один лист).
+        GuideSheet(
             app = app,
             cutoffChar = readPlace(),
+            onAsk = { q -> showRazbor = false; onAsk(readPlace(), q, null) },
+            onGoChapter = { n ->
+                t.chapters.getOrNull(n - 1)?.let { c ->
+                    showRazbor = false
+                    jumpTo(c.start)
+                }
+            },
             onGo = { at, exact ->
                 showRazbor = false
                 // Место найдено по цитате - фраза коротко подсвечивается, как у поиска.
                 jumpTo(at, light = exact)
             },
+            initialTab = "card",
             onClose = { showRazbor = false },
         )
     }
@@ -1649,10 +1711,9 @@ fun ReaderScreen(
                     selection = null
                 },
                 onListen = {
-                    state.listenFrom(sel.first)
                     showMore = false
                     selection = null
-                    onListen()
+                    listenHere(sel.first)
                 },
                 onGuide = { q ->
                     showMore = false

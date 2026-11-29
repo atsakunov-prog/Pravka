@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ru.zf.slushalka.data.Saf
 import ru.zf.slushalka.library.Book
@@ -222,6 +223,58 @@ class MainActivity : ComponentActivity() {
             screen = Screen.READER
         }
 
+        // «Слушать» (29.11.2026, З1): запись - плеером и сразу пуск; книга без
+        // записи - читалкой, и голос сервера начинает с места чтения, как только
+        // текст поднимется. Раньше у книги без записи кнопки не было вовсе.
+        val listenBook: (Book) -> Unit = { picked ->
+            val book = state.withServerAudio(picked)
+            if (book.hasAudio) {
+                if (current?.id == book.id && app.player.isOpen(book.id)) {
+                    readerBack = null
+                    screen = Screen.PLAYER
+                } else {
+                    openBook(book)
+                }
+                app.scope.launch {
+                    kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                        app.player.state.first { it.bookId == book.id }
+                    }
+                    val ps = app.player.state.value
+                    if (ps.bookId == book.id && !ps.playing) app.player.playPause()
+                }
+            } else {
+                readBook(book)
+                state.requestVoice(book.id)
+            }
+        }
+
+        // Справочник с полки и из карточки: книга открывается читалкой, лист встаёт сам.
+        val guideBook: (Book) -> Unit = { book ->
+            state.requestRazbor(book.id)
+            readBook(book)
+        }
+
+        // Мини-плеер: запись - экран плеера, голос по книге - читалка, пересказ -
+        // карточка книги (там его кнопки и строка заказа).
+        val miniOpen: (ru.zf.slushalka.player.Listening.Now) -> Unit = { n ->
+            val book = state.bookById(n.bookId)
+            when {
+                book == null -> Unit
+                n.retell > 0 -> {
+                    cardRequest = book.id
+                    screen = Screen.LIBRARY
+                }
+                n.kind == ru.zf.slushalka.player.Listening.Kind.RECORD -> {
+                    if (current?.id != book.id) openBook(book) else screen = Screen.PLAYER
+                }
+                else -> {
+                    if (current?.id != book.id) state.open(book)
+                    readerBack = Screen.LIBRARY
+                    screen = Screen.READER
+                }
+            }
+        }
+
         // Виджет «Продолжить»: книга открывается там же, где открылась бы с
         // полки, - только без полки. Уже открытая не переоткрывается.
         val asked by continueAsked.collectAsState()
@@ -317,6 +370,13 @@ class MainActivity : ComponentActivity() {
                         talking = true
                     },
                     onRead = readBook,
+                    onListen = listenBook,
+                    onCatalogSearch = { q ->
+                        app.catalog.search(q)
+                        screen = Screen.CATALOG
+                    },
+                    onMini = miniOpen,
+                    onGuide = guideBook,
                     cardRequest = cardRequest,
                     onCardShown = { cardRequest = null },
                 )
@@ -363,6 +423,8 @@ class MainActivity : ComponentActivity() {
                 Screen.READER -> ReaderScreen(
                     app = app,
                     onBack = { screen = afterReader() },
+                    // «Назад» - туда, откуда пришёл (Л2): с полки - на полку, из плеера - в плеер.
+                    backToPlayer = afterReader() == Screen.PLAYER,
                     onListen = { screen = Screen.PLAYER },
                     onAsk = { at, question, quote ->
                         askAtChar = at

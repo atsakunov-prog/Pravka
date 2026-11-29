@@ -64,14 +64,19 @@ import ru.zf.slushalka.ask.Prompts
 import ru.zf.slushalka.data.Settings
 
 /**
- * Справочник по книге: главы, герои, места, словарь.
+ * Справочник по книге - вместе с разбором сервера (29.11.2026, владелец:
+ * «справочник и разбор надо вместе делать одной кнопкой и объединить в
+ * справочник»).
  *
- * Показывает только дочитанные главы: статьи о героях, которые ещё не
- * появились, спрятаны, заметки о будущих главах - тоже, и текущая глава
- * считается ещё не прочитанной - её запись рассказала бы то, что на этой
- * странице впереди. Тумблер «всё, со спойлерами» снимает это руками. Пока
- * справочника нет - кнопка заказать (пакетом, вдвое дешевле, обычно в течение
- * часа); пока считается - лист сам проверяет раз в минуту.
+ * Вкладки: о книге, пересказ за 15 / 30 / 60 минут (текстом и голосом),
+ * главы, герои, места, словарь, хронология, идеи, цитаты, линзы по жанру и
+ * что читать дальше - каких данных нет, той вкладки нет. Заказ один: книгу
+ * домашней библиотеки сервер разбирает целиком, и справочник приходит вместе
+ * с разбором; книгу только с телефона составляет свой пакет Claude.
+ *
+ * Статьи героев, мест и слов и хронология показывают только дочитанное
+ * (текущая глава ещё не прочитана); тумблер «всё» снимает это руками. У
+ * разбора барьера нет (08.10.2026, владелец: «он вообще не помогает»).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -84,18 +89,24 @@ fun GuideSheet(
     onAsk: (question: String) -> Unit,
     /** Перейти к началу главы (номер с единицы); null - перейти некуда (плеер). */
     onGoChapter: ((chapter: Int) -> Unit)? = null,
+    /** К месту из разбора: знак и найден ли он по цитате; null - некуда. */
+    onGo: ((charOffset: Int, exact: Boolean) -> Unit)? = null,
+    /** С какой вкладки открыть: «short» - пересказ, «card» - о книге. */
+    initialTab: String? = null,
     onClose: () -> Unit,
 ) {
     val book by app.state.current.collectAsState()
     val text by app.state.text.collectAsState()
     val prefs by app.state.prefs.collectAsState()
     val states by app.guide.states.collectAsState()
+    val razbors by app.razbor.states.collectAsState()
+    val orders by app.razbor.orders.collectAsState()
     val coroutine = rememberCoroutineScope()
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf(initialQuery) }
-    var tab by remember { mutableIntStateOf(if (initialQuery.isBlank()) 0 else 1) }
+    var tab by remember { mutableStateOf(initialTab ?: if (initialQuery.isNotBlank()) TAB_HEROES else "") }
     var showAll by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<GuideEntry?>(null) }
     var openChapter by remember { mutableStateOf<GuideChapter?>(null) }
@@ -106,13 +117,22 @@ fun GuideSheet(
     // Придуманные моделью вопросы про статью - на время листа, чтобы второе
     // открытие той же статьи не стоило второго запроса.
     val suggestCache = remember { HashMap<String, List<String>>() }
+    var minutes by remember { mutableStateOf(15) }
 
     val b = book
     val t = text
+    val r = b?.let { razbors[it.id] }
 
     // При открытии: своё состояние с диска, чужой файл из папки книги, проверка
-    // пакета - всё одним вызовом.
-    LaunchedEffect(b?.id, t) { b?.let { app.guide.sync(it, t).onFailure { e -> error = e.message } } }
+    // пакета - всё одним вызовом; разбор сервера - тоже.
+    LaunchedEffect(b?.id, t) {
+        val bk = b ?: return@LaunchedEffect
+        app.guide.sync(bk, t).onFailure { e -> error = e.message }
+        if (t != null) {
+            app.razbor.sync(bk, t)
+            app.razbor.checkOrder(bk, t)
+        }
+    }
     val st = b?.let { states[it.id] }
     // Справочник уже кто-то готовит (Марианна, Boox, сервер ночью) - видно до
     // кнопки заказа: второй пакет - вторая оплата.
@@ -134,12 +154,15 @@ fun GuideSheet(
     // Дочитанные главы: текущая не в счёт.
     val readChapters = t?.chapterIndexAt(cutoffChar) ?: 0
     val upTo = if (showAll) Int.MAX_VALUE else readChapters
+    val here = readChapters + 1
 
     val ready = st?.status == GuideState.Status.READY
+    val guide = st?.guide?.takeIf { ready }
+    val filled = guide != null || r != null
     // Статья, глава и вопрос открываются в том же листе, а не диалогом
     // поверх него: стрелка назад возвращает к списку на том же месте.
     val detailTitle = when {
-        ordering -> "Разбор на сервере"
+        ordering -> if (r?.isOld == true) "Дополнить разбор" else if (r != null) "Разобрать заново" else "Справочник на сервере"
         askFor != null -> "Спросить про «${askFor!!.first.name}»"
         open != null -> open!!.name
         openChapter != null -> "Глава ${openChapter!!.chapter}" +
@@ -161,11 +184,11 @@ fun GuideSheet(
         icon = if (detailTitle != null) null else Glyphs.MenuBook,
         title = detailTitle ?: "Справочник",
         subtitle = if (detailTitle != null) null
-        else if (b != null && t != null) "${b.title} · дочитано глав: $readChapters из ${t.chapters.size}" else null,
+        else if (b != null && t != null) "${b.title} · глава $here из ${t.chapters.size}" else null,
         // Во весь рост - только когда есть что листать; предложение заказать
-        // справочник во весь экран смотрелось бы пустым.
-        tall = ready,
-        scroll = !ready,
+        // во весь экран смотрелось бы пустым.
+        tall = filled,
+        scroll = !filled,
         actions = {
             if (detailTitle != null) {
                 PaperIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Назад") { back() }
@@ -178,303 +201,449 @@ fun GuideSheet(
         }
         Spacer(Modifier.height(12.dp))
 
-        // Книга домашней библиотеки: её может разобрать сервер - справочник
-        // придёт вместе с разбором, и это лучше своего пакета (сервер читает
-        // книгу целиком и делает всё разом).
+        // Книга домашней библиотеки: её разбирает сервер - справочник придёт
+        // вместе с разбором, и это лучше своего пакета (сервер читает книгу
+        // целиком и делает всё разом).
         val server = app.razbor.canOrder(b)
         if (ordering) {
-            if (ready) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { RazborOrderPanel(app, b, t) }
-            } else {
-                RazborOrderPanel(app, b, t)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { RazborOrderPanel(app, b, t) }
+            return@PaperSheet
+        }
+
+        // Статья, глава, вопрос - страницей в листе.
+        val a = askFor
+        val e = open
+        val ch = openChapter
+        if (guide != null && a != null) {
+            AskPage(app, b, a.first, a.second, upTo, readChapters, suggestCache) { q ->
+                askFor = null
+                onAsk(Prompts.aboutEntry(a.first.name, a.first.aliases, q))
+            }
+            return@PaperSheet
+        }
+        if (guide != null && e != null) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                EntryPage(e, guide, upTo, showAll) { other -> open = other }
+                Spacer(Modifier.height(16.dp))
+                PaperButton("Спросить Claude", icon = Glyphs.QuestionAnswer, primary = true, modifier = Modifier.fillMaxWidth()) {
+                    askFor = e to guide.kindOf(e)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            return@PaperSheet
+        }
+        if (ch != null) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Text(ch.summary, style = bookBody())
+                // Разбор сервера знает и то, что было до этой главы.
+                r?.chapter(ch.chapter)?.before?.takeIf { it.isNotBlank() }?.let { before ->
+                    PaperLabel("Что было раньше")
+                    Text(before, style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onGoChapter != null) {
+                        PaperButton("К главе", icon = Glyphs.AutoStories, modifier = Modifier.weight(1f)) {
+                            openChapter = null
+                            onGoChapter(ch.chapter)
+                        }
+                    }
+                    // Глава для вопроса притворяется статьёй: имя - номер и
+                    // название, роль - содержание.
+                    PaperButton("Спросить", icon = Glyphs.QuestionAnswer, primary = true, modifier = Modifier.weight(1f)) {
+                        askFor = GuideEntry(
+                            name = "Глава ${ch.chapter}" + (if (ch.title.isNotBlank()) " («${ch.title}»)" else ""),
+                            aliases = emptyList(),
+                            chapter = ch.chapter,
+                            role = ch.summary,
+                            notes = emptyList(),
+                        ) to 3
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
             return@PaperSheet
         }
 
-        when (st?.status) {
-            null -> {
-                val orders by app.razbor.orders.collectAsState()
-                if (server) {
-                    Text(
-                        "Справочника по этой книге ещё нет. Книга есть в домашней библиотеке - её может " +
-                            "разобрать сервер, и справочник придёт вместе с разбором.",
-                        style = bookBody(),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    RazborOrderPanel(app, b, t)
-                    // Сервер уже считает - свой пакет был бы второй оплатой за то же.
-                    if (orders[b.id]?.waiting == true) return@PaperSheet
-                    PaperLabel("Или своим пакетом")
-                }
-                val est = remember(t, prefs.guideModel) { app.guide.estimate(t, prefs.guideModel) }
-                Text(
-                    (if (server) "" else "Справочника по этой книге ещё нет. ") +
-                        "${Settings.modelLabel(prefs.guideModel)} прочтёт её " +
-                        "целиком - ${est.pages} стр." + (if (est.parts > 1) " в ${est.parts} частях" else "") +
-                        " - и составит краткое содержание каждой главы и статьи о героях, местах и словах, " +
-                        "каждую с привязкой к главе. Ты увидишь только то, что уже дочитал.",
-                    style = bookBody(),
-                )
-                Spacer(Modifier.height(10.dp))
-                PaperNote(
-                    "Считается пакетным запросом: вдвое дешевле обычного, готово обычно в течение часа, " +
-                        "самое позднее к завтрашнему дню. Приложение можно закрыть - справочник заберётся " +
-                        "при следующем открытии книги и ляжет файлом в её папку: кто читает ту же книгу с " +
-                        "той же папки, получит его даром. Модель меняется в настройках, раздел «Модели».",
-                )
-                Spacer(Modifier.height(16.dp))
-                val c = claim
-                if (c != null) {
-                    PaperCard {
-                        Text(
-                            "Справочник уже готовит ${c.by}" +
-                                (if (c.device.isNotBlank() && c.device != c.by) " (${c.device})" else "") +
-                                ", заказан ${stamp(c.at)}. Он придёт сам: ляжет в папку книги на сервере, " +
-                                "и при следующем открытии книги подхватится здесь даром.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                }
-                PaperButton(
-                    when {
-                        busy -> "Отправляю книгу…"
-                        c != null -> "Заказать всё равно · ≈ %.2f $".format(est.usd)
-                        else -> "Составить справочник · ≈ %.2f $".format(est.usd)
-                    },
-                    icon = Glyphs.AutoAwesome,
-                    primary = c == null && !server,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    busy = true
-                    error = null
-                    coroutine.launch {
-                        app.guide.start(b, t, force = c != null).onFailure { e ->
-                            // Пока лист был открыт, заказал кто-то другой - так и скажем.
-                            if (e is ru.zf.slushalka.ask.GuideEngine.ClaimedException) claim = e.claim
-                            else error = e.message ?: "Не вышло заказать"
-                        }
-                        busy = false
-                    }
-                }
-            }
+        // ---------------------------------------------------- пусто: заказ
+        if (!filled) {
+            GuideOrder(app, b, t, st, server, claim, busy, prefs.guideModel, orders[b.id]?.waiting == true,
+                onBusy = { busy = it }, onError = { error = it }, onClaim = { claim = it })
+            error?.let { PaperError(it) }
+            return@PaperSheet
+        }
 
-            GuideState.Status.PENDING -> {
-                Text("Готовится…", style = MaterialTheme.typography.titleMedium)
-                PaperNote("Заказан ${stamp(st.createdAt)}, проверено ${stamp(st.checkedAt)}. Обычно час; лист проверяет сам, пока открыт.")
-                PaperBusy(if (busy) "Проверяю…" else "Жду пакет")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PaperButton("Проверить сейчас", icon = Icons.Default.Refresh, enabled = !busy, modifier = Modifier.weight(1f)) {
-                        busy = true
-                        coroutine.launch {
-                            app.guide.refresh(b, t).onFailure { error = it.message }
-                            busy = false
-                        }
-                    }
-                    PaperButton("Забыть заказ", icon = Icons.Default.Delete, modifier = Modifier.weight(1f)) { app.guide.forget(b) }
-                }
+        // ---------------------------------------------------- вкладки
+        val lists = guide?.let { g -> listOf(g.characters, g.places, g.terms) }
+        val visible = lists?.map { list -> list.mapNotNull { it.visibleAt(upTo) }.filter { it.matches(query) } }
+        val chapters = guide?.chapters?.filter { it.chapter <= upTo && it.matches(query) }
+        val events = guide?.events?.filter { it.chapter <= upTo && it.matches(query) }
+        val tabs = buildList {
+            if (r != null && r.card.about.isNotBlank()) add(Triple(TAB_CARD, "О книге", Glyphs.LibraryBooks))
+            if (r != null && r.summaries.isNotEmpty()) add(Triple(TAB_SHORT, "Пересказ", Glyphs.Headphones))
+            if (chapters != null || r?.chapters?.isNotEmpty() == true) add(Triple(TAB_CHAPTERS, "Главы", Glyphs.Toc))
+            if (visible != null && events != null) {
+                add(Triple(TAB_HEROES, "Герои · ${visible[0].size}", Icons.Default.Person))
+                add(Triple(TAB_PLACES, "Места · ${visible[1].size}", Icons.Default.Place))
+                add(Triple(TAB_WORDS, "Словарь · ${visible[2].size}", Glyphs.Translate))
+                add(Triple(TAB_TIME, "Хронология", Glyphs.Timeline))
             }
-
-            GuideState.Status.FAILED -> {
-                Text("Не вышло", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-                PaperNote("Пакет посчитался, но справочник из ответа не собрался. Что именно случилось:")
-                Spacer(Modifier.height(6.dp))
-                PaperCard {
-                    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                        Text(st.error.ifBlank { "Причина неизвестна" }, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (st.costUsd > 0) {
-                    PaperNote(
-                        "Списано %.2f $ · ${Settings.modelLabel(st.model)} · ${stamp(st.createdAt)}".format(st.costUsd),
-                        Modifier.padding(top = 6.dp),
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                PaperButton("Заказать заново", icon = Icons.Default.Refresh, primary = !server) { app.guide.forget(b) }
-                if (server) {
-                    PaperLabel("Или разбором на сервере")
-                    RazborOrderPanel(app, b, t)
-                }
+            if (r != null) {
+                if (r.ideas.isNotEmpty()) add(Triple(TAB_IDEAS, "Идеи", Glyphs.Lightbulb))
+                if (r.quotes.isNotEmpty()) add(Triple(TAB_QUOTES, "Цитаты", Glyphs.FormatQuote))
+                r.lenses.forEach { add(Triple(it.key, it.title, lensIcon(it.key))) }
+                if (!r.next.isEmpty) add(Triple(TAB_NEXT, "Дальше", Glyphs.MenuBook))
             }
+        }
+        val current = tabs.firstOrNull { it.first == tab }?.first
+            ?: tabs.firstOrNull { it.first == TAB_CHAPTERS && guide != null }?.first
+            ?: tabs.first().first
+        val guideTab = current in GUIDE_TABS && guide != null
 
-            GuideState.Status.READY -> {
-                val guide = st.guide ?: return@PaperSheet
-                val a = askFor
-                val e = open
-                val ch = openChapter
+        if (guideTab) {
+            PaperField(
+                value = query,
+                onValue = { query = it },
+                placeholder = "Имя, место, слово",
+                maxLines = 1,
+                leading = Icons.Default.Search,
+            ) {
+                PaperIconButton(
+                    if (showAll) Glyphs.LockOpen else Icons.Default.Lock,
+                    if (showAll) "Спрятать спойлеры" else "Показать всё",
+                    active = showAll,
+                ) { showAll = !showAll }
+            }
+            PaperNote(
                 when {
-                    a != null -> AskPage(app, b, a.first, a.second, upTo, readChapters, suggestCache) { q ->
-                        askFor = null
-                        onAsk(Prompts.aboutEntry(a.first.name, a.first.aliases, q))
-                    }
-                    e != null -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        EntryPage(e, guide, upTo, showAll) { other -> open = other }
-                        Spacer(Modifier.height(16.dp))
-                        PaperButton("Спросить Claude", icon = Glyphs.QuestionAnswer, primary = true, modifier = Modifier.fillMaxWidth()) {
-                            askFor = e to guide.kindOf(e)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    ch != null -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        Text(ch.summary, style = bookBody())
-                        Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (onGoChapter != null) {
-                                PaperButton("К главе", icon = Glyphs.AutoStories, modifier = Modifier.weight(1f)) {
-                                    openChapter = null
-                                    onGoChapter(ch.chapter)
-                                }
-                            }
-                            // Глава для вопроса притворяется статьёй: имя - номер и
-                            // название, роль - содержание.
-                            PaperButton("Спросить", icon = Glyphs.QuestionAnswer, primary = true, modifier = Modifier.weight(1f)) {
-                                askFor = GuideEntry(
-                                    name = "Глава ${ch.chapter}" + (if (ch.title.isNotBlank()) " («${ch.title}»)" else ""),
-                                    aliases = emptyList(),
-                                    chapter = ch.chapter,
-                                    role = ch.summary,
-                                    notes = emptyList(),
-                                ) to 3
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    else -> {
-                        PaperField(
-                            value = query,
-                            onValue = { query = it },
-                            placeholder = "Имя, место, слово",
-                            maxLines = 1,
-                            leading = Icons.Default.Search,
-                        ) {
-                            PaperIconButton(
-                                if (showAll) Glyphs.LockOpen else Icons.Default.Lock,
-                                if (showAll) "Спрятать спойлеры" else "Показать всё",
-                                active = showAll,
-                            ) { showAll = !showAll }
-                        }
-                        PaperNote(
-                            when {
-                                showAll -> "Вся книга - со спойлерами. Замок - спрятать обратно."
-                                readChapters == 0 -> "Первая глава ещё не дочитана - пока пусто."
-                                else -> "Главы 1–$readChapters, без спойлеров."
-                            },
-                            Modifier.padding(start = 6.dp, top = 6.dp, bottom = 10.dp),
-                            color = if (showAll) MaterialTheme.colorScheme.tertiary else Color.Unspecified,
-                        )
-                        val chapters = guide.chapters.filter { it.chapter <= upTo && it.matches(query) }
-                        val lists = listOf(guide.characters, guide.places, guide.terms)
-                        val visible = lists.map { list -> list.mapNotNull { it.visibleAt(upTo) }.filter { it.matches(query) } }
-                        val events = guide.events.filter { it.chapter <= upTo && it.matches(query) }
-                        val tabs = listOf(
-                            Triple(Glyphs.Toc, "Главы", chapters.size),
-                            Triple(Icons.Default.Person, "Герои", visible[0].size),
-                            Triple(Icons.Default.Place, "Места", visible[1].size),
-                            Triple(Glyphs.Translate, "Словарь", visible[2].size),
-                            Triple(Glyphs.Timeline, "Хронология", events.size),
-                        )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            tabs.forEachIndexed { i, (icon, label, n) ->
-                                PaperChip("$label · $n", selected = tab == i, icon = icon) { tab = i }
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        val empty = when (tab) {
-                            0 -> chapters.isEmpty()
-                            4 -> events.isEmpty()
-                            else -> visible[tab - 1].isEmpty()
-                        }
-                        if (empty) {
-                            PaperNote(
-                                when {
-                                    // Старый справочник: хронологии в нём нет вовсе, а не «пока пусто».
-                                    tab == 4 && guide.events.isEmpty() ->
-                                        "Этот справочник составлен до того, как в нём появилась хронология и " +
-                                            "связи героев. " +
-                                            (if (server) "«Разобрать на сервере» внизу" else "«Пересобрать» внизу") +
-                                            " закажет его заново - с ними."
-                                    query.isNotBlank() -> "Ничего похожего в дочитанных главах."
-                                    readChapters == 0 -> "Откроется, когда дочитаешь первую главу."
-                                    else -> "В дочитанных главах здесь пока пусто."
-                                },
-                                Modifier.padding(vertical = 12.dp),
-                            )
-                        }
-                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            when (tab) {
-                                // Хронология: по главам, где о событии узнаёт читатель;
-                                // «когда» - время книги, если она его называет.
-                                4 -> items(events) { ev ->
-                                    PaperCard(onClick = onGoChapter?.let { go -> { go(ev.chapter) } }) {
-                                        Row {
-                                            Column(Modifier.width(70.dp)) {
-                                                Text("гл. ${ev.chapter}", style = MaterialTheme.typography.labelLarge)
-                                                if (ev.whenText.isNotBlank()) {
-                                                    Text(ev.whenText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
-                                            }
-                                            Text(ev.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                                0 -> items(chapters) { c ->
-                                    PaperCard(onClick = { openChapter = c }) {
-                                        Text(
-                                            "Глава ${c.chapter}" + (if (c.title.isNotBlank()) ". ${c.title}" else ""),
-                                            style = MaterialTheme.typography.titleMedium,
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(c.summary, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                else -> items(visible[tab - 1]) { en ->
-                                    PaperCard(onClick = { open = en }) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(en.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                            Text("гл. ${en.chapter}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        if (en.aliases.isNotEmpty()) {
-                                            PaperNote(en.aliases.joinToString(", "))
-                                        }
-                                        Text(en.role, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        }
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    showAll -> "Вся книга - со спойлерами. Замок - спрятать обратно."
+                    readChapters == 0 -> "Первая глава ещё не дочитана - пока пусто."
+                    else -> "Главы 1–$readChapters, без спойлеров."
+                },
+                Modifier.padding(start = 6.dp, top = 6.dp, bottom = 8.dp),
+                color = if (showAll) MaterialTheme.colorScheme.tertiary else Color.Unspecified,
+            )
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            tabs.forEach { (key, label, icon) -> PaperChip(label, selected = current == key, icon = icon) { tab = key } }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Вкладка сменилась - с начала, а главы разбора - с той, где читатель.
+        LaunchedEffect(current) {
+            val at = if (current == TAB_CHAPTERS && guide == null && r != null) {
+                r.chapters.indexOfFirst { it.chapter >= here }.coerceAtLeast(0)
+            } else 0
+            list.scrollToItem(at)
+        }
+        val go: (Int, Boolean) -> Unit = { at, exact -> onGo?.invoke(at, exact) ?: onGoChapter?.invoke(t.chapterIndexAt(at) + 1) }
+        val finished = app.positions.get(b.id).finished || cutoffChar >= t.length * 0.97
+
+        val empty = when (current) {
+            TAB_CHAPTERS -> chapters?.isEmpty() ?: false
+            TAB_HEROES -> visible?.get(0)?.isEmpty() == true
+            TAB_PLACES -> visible?.get(1)?.isEmpty() == true
+            TAB_WORDS -> visible?.get(2)?.isEmpty() == true
+            TAB_TIME -> events?.isEmpty() == true
+            else -> false
+        }
+        if (empty) {
+            PaperNote(
+                when {
+                    current == TAB_TIME && guide?.events?.isEmpty() == true ->
+                        "Этот справочник составлен до того, как в нём появилась хронология и связи героев. " +
+                            "«Разобрать заново» внизу закажет его заново - с ними."
+                    query.isNotBlank() -> "Ничего похожего в дочитанных главах."
+                    readChapters == 0 -> "Откроется, когда дочитаешь первую главу."
+                    else -> "В дочитанных главах здесь пока пусто."
+                },
+                Modifier.padding(vertical = 12.dp),
+            )
+        }
+        LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (current) {
+                TAB_CARD -> item { if (r != null) CardPage(r) }
+                TAB_SHORT -> if (r != null) retellTab(app, b, r, minutes) { minutes = it }
+                TAB_CHAPTERS -> if (chapters != null) {
+                    items(chapters) { c ->
+                        PaperCard(onClick = { openChapter = c }, highlight = !finished && c.chapter == here) {
                             Text(
-                                "${Settings.modelLabel(st.model)} · ${stamp(st.createdAt)}" +
-                                    (if (st.by.isNotBlank()) " · ${st.by}" else "") +
-                                    (if (st.costUsd > 0) " · %.2f $".format(st.costUsd) else "") +
-                                    (if (st.error.isNotBlank()) " · с оговорками" else ""),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
+                                "Глава ${c.chapter}" + (if (c.title.isNotBlank()) ". ${c.title}" else ""),
+                                style = MaterialTheme.typography.titleMedium,
                             )
-                            // Книгу домашней библиотеки пересобирает сервер - разбором: так
-                            // выходит полный справочник, а заодно и разбор.
-                            if (server) MiniAction(Glyphs.Lightbulb, "Разобрать на сервере") { ordering = true }
-                            else MiniAction(Icons.Default.Refresh, "Пересобрать") { app.guide.forget(b) }
-                        }
-                        if (st.error.isNotBlank()) {
-                            Text(
-                                st.error,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(c.summary, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                } else if (r != null) {
+                    items(r.chapters, key = { it.chapter }) { c -> ChapterCard(c, here = !finished && c.chapter == here, t, go) }
+                }
+                TAB_TIME -> items(events.orEmpty()) { ev ->
+                    // Хронология: по главам, где о событии узнаёт читатель;
+                    // «когда» - время книги, если она его называет.
+                    PaperCard(onClick = onGoChapter?.let { goCh -> { goCh(ev.chapter) } }) {
+                        Row {
+                            Column(Modifier.width(70.dp)) {
+                                Text("гл. ${ev.chapter}", style = MaterialTheme.typography.labelLarge)
+                                if (ev.whenText.isNotBlank()) {
+                                    Text(ev.whenText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(ev.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+                TAB_HEROES, TAB_PLACES, TAB_WORDS -> {
+                    val k = GUIDE_TABS.indexOf(current) - 1
+                    items(visible?.getOrNull(k).orEmpty()) { en ->
+                        PaperCard(onClick = { open = en }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(en.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                Text("гл. ${en.chapter}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (en.aliases.isNotEmpty()) PaperNote(en.aliases.joinToString(", "))
+                            Text(en.role, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                TAB_IDEAS -> items(r?.ideas.orEmpty()) { idea -> IdeaCard(idea, t, go) }
+                TAB_QUOTES -> items(r?.quotes.orEmpty()) { q ->
+                    PaperCard {
+                        PaperQuote(q.text, maxLines = 12)
+                        if (q.why.isNotBlank()) PaperNote(q.why, Modifier.padding(top = 4.dp))
+                        q.ref?.let { ref ->
+                            Row {
+                                Spacer(Modifier.weight(1f))
+                                MiniAction(Glyphs.AutoStories, "К месту · гл. ${ref.chapter}") { go(ref.at(t), ref.quote.isNotBlank()) }
+                            }
+                        }
+                    }
+                }
+                TAB_NEXT -> if (r != null) {
+                    if (r.next.library.isNotEmpty()) item { PaperLabel("Уже есть в библиотеке") }
+                    items(r.next.library) { (folder, why) ->
+                        // Книга по имени папки - тем же путём, что ссылка из веба «Книг».
+                        PaperCard(onClick = { onClose(); app.state.requestFolder(folder) }) {
+                            Text(folder, style = MaterialTheme.typography.titleMedium)
+                            if (why.isNotBlank()) PaperNote(why, Modifier.padding(top = 4.dp))
+                        }
+                    }
+                    if (r.next.outside.isNotEmpty()) item { PaperLabel("Найти и скачать") }
+                    items(r.next.outside) { (author, title, why) -> WishCard(app, author, title, why) }
+                }
+                else -> r?.lenses?.firstOrNull { it.key == current }?.let { lens ->
+                    if (lens.items.isEmpty()) item { PaperNote("Здесь пока пусто.", Modifier.padding(vertical = 12.dp)) }
+                    items(lens.items) { item -> LensCard(item, t, go) }
                 }
             }
         }
 
+        // Откуда справочник и одна кнопка «заново»: сервер - разбором (справочник
+        // придёт с ним), книга с телефона - своим пакетом.
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                listOfNotNull(
+                    if (r != null) "сервер" else null,
+                    (r?.model ?: st?.model)?.takeIf { it.isNotBlank() }?.let { Settings.modelLabel(it) },
+                    (r?.created ?: st?.createdAt)?.takeIf { it > 0 }?.let { stamp(it) },
+                    ((r?.usd ?: 0.0) + (st?.costUsd ?: 0.0)).takeIf { it > 0 }?.let { "%.2f $".format(it) },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            when {
+                server -> MiniAction(Icons.Default.Refresh, if (r?.isOld == true) "Дополнить" else "Разобрать заново") { ordering = true }
+                guide != null -> MiniAction(Icons.Default.Refresh, "Пересобрать") { app.guide.forget(b) }
+            }
+        }
         error?.let { PaperError(it) }
     }
 }
+
+/**
+ * Пересказ «за 15 / 30 / 60 минут»: длина переключателем, «Слушать» - голосом
+ * сервера (мини-плеер, шторка), текст абзацами; абзац, который сейчас звучит,
+ * подсвечен.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.retellTab(
+    app: SlushalkaApp,
+    book: ru.zf.slushalka.library.Book,
+    r: ru.zf.slushalka.ask.Razbor,
+    minutes: Int,
+    onMinutes: (Int) -> Unit,
+) {
+    val sums = r.summaries
+    val (len, body) = sums.firstOrNull { it.first == minutes } ?: sums.first()
+    val paragraphs = body.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    item {
+        val speech by app.readAloud.state.collectAsState()
+        val on = speech.active && speech.bookId == book.id && speech.retell == len
+        Column {
+            if (sums.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sums.forEach { (m, _) -> PaperChip("$m минут", selected = m == len) { onMinutes(m) } }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            PaperButton(
+                when {
+                    on && speech.speaking -> "Пауза"
+                    on -> "Продолжить"
+                    else -> "Слушать за $len минут"
+                },
+                icon = if (on && speech.speaking) Glyphs.StopCircle else Glyphs.Headphones,
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+            ) { app.retelling.play(book, len) }
+            PaperNote(
+                if (app.readAloud.server.available()) "Читает голос сервера; управлять - мини-плеером на полке и шторкой."
+                else "Читает голос телефона; управлять - мини-плеером на полке и шторкой.",
+                Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+    // Где в пересказе голос: его знаки - в тексте из этих же абзацев через перевод строки.
+    val starts = paragraphs.runningFold(0) { acc, p -> acc + p.length + 1 }
+    items(paragraphs.indices.toList()) { i ->
+        val speech by app.readAloud.state.collectAsState()
+        val on = speech.active && speech.bookId == book.id && speech.retell == len &&
+            speech.charOffset >= starts[i] && speech.charOffset < starts[i + 1]
+        Text(
+            paragraphs[i],
+            style = bookBody(),
+            modifier = if (on) Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                .padding(6.dp)
+            else Modifier,
+        )
+    }
+}
+
+/**
+ * Справочника ещё нет - заказать. Книга домашней библиотеки - одной кнопкой
+ * на сервер (справочник придёт вместе с разбором), книга только с телефона -
+ * своим пакетом Claude. Пакет уже считается - его статус.
+ */
+@Composable
+private fun ColumnScope.GuideOrder(
+    app: SlushalkaApp,
+    b: ru.zf.slushalka.library.Book,
+    t: ru.zf.slushalka.text.BookText,
+    st: GuideState?,
+    server: Boolean,
+    claim: ru.zf.slushalka.ask.GuideEngine.Claim?,
+    busy: Boolean,
+    model: String,
+    serverWaiting: Boolean,
+    onBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onClaim: (ru.zf.slushalka.ask.GuideEngine.Claim?) -> Unit,
+) {
+    val coroutine = rememberCoroutineScope()
+    when (st?.status) {
+        GuideState.Status.PENDING -> {
+            Text("Готовится…", style = MaterialTheme.typography.titleMedium)
+            PaperNote("Заказан ${stamp(st.createdAt)}, проверено ${stamp(st.checkedAt)}. Обычно час; лист проверяет сам, пока открыт.")
+            PaperBusy(if (busy) "Проверяю…" else "Жду пакет")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PaperButton("Проверить сейчас", icon = Icons.Default.Refresh, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    onBusy(true)
+                    coroutine.launch {
+                        app.guide.refresh(b, t).onFailure { onError(it.message) }
+                        onBusy(false)
+                    }
+                }
+                PaperButton("Забыть заказ", icon = Icons.Default.Delete, modifier = Modifier.weight(1f)) { app.guide.forget(b) }
+            }
+            return
+        }
+        GuideState.Status.FAILED -> {
+            Text("Прошлый заказ не вышел", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+            PaperCard {
+                Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                    Text(st.error.ifBlank { "Причина неизвестна" }, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (!server) {
+                PaperButton("Заказать заново", icon = Icons.Default.Refresh, primary = true) { app.guide.forget(b) }
+                return
+            }
+        }
+        else -> Unit
+    }
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        if (server) {
+            // Одна кнопка: сервер прочтёт книгу целиком и положит и справочник, и разбор.
+            RazborOrderPanel(app, b, t)
+            return@Column
+        }
+        val est = remember(t, model) { app.guide.estimate(t, model) }
+        Text(
+            "Справочника по этой книге ещё нет. ${Settings.modelLabel(model)} прочтёт её " +
+                "целиком - ${est.pages} стр." + (if (est.parts > 1) " в ${est.parts} частях" else "") +
+                " - и составит краткое содержание каждой главы и статьи о героях, местах и словах, " +
+                "каждую с привязкой к главе. Ты увидишь только то, что уже дочитал.",
+            style = bookBody(),
+        )
+        Spacer(Modifier.height(10.dp))
+        PaperNote(
+            "Книги нет в домашней библиотеке, поэтому считает телефон - пакетным запросом: вдвое дешевле, " +
+                "готово обычно в течение часа. Приложение можно закрыть - справочник заберётся при следующем " +
+                "открытии книги.",
+        )
+        Spacer(Modifier.height(16.dp))
+        if (claim != null) {
+            PaperCard {
+                Text(
+                    "Справочник уже готовит ${claim.by}" +
+                        (if (claim.device.isNotBlank() && claim.device != claim.by) " (${claim.device})" else "") +
+                        ", заказан ${stamp(claim.at)}. Он придёт сам.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        PaperButton(
+            when {
+                busy -> "Отправляю книгу…"
+                claim != null -> "Заказать всё равно · ≈ %.2f $".format(est.usd)
+                else -> "Составить справочник · ≈ %.2f $".format(est.usd)
+            },
+            icon = Glyphs.AutoAwesome,
+            primary = claim == null,
+            enabled = !busy && !serverWaiting,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            onBusy(true)
+            onError(null)
+            coroutine.launch {
+                app.guide.start(b, t, force = claim != null).onFailure { e ->
+                    if (e is ru.zf.slushalka.ask.GuideEngine.ClaimedException) onClaim(e.claim)
+                    else onError(e.message ?: "Не вышло заказать")
+                }
+                onBusy(false)
+            }
+        }
+    }
+}
+
+private const val TAB_CARD = "card"
+private const val TAB_SHORT = "short"
+private const val TAB_CHAPTERS = "chapters"
+private const val TAB_HEROES = "heroes"
+private const val TAB_PLACES = "places"
+private const val TAB_WORDS = "words"
+private const val TAB_TIME = "time"
+private const val TAB_IDEAS = "ideas"
+private const val TAB_QUOTES = "quotes"
+private const val TAB_NEXT = "next"
+
+/** Вкладки справочника, у которых поиск и барьер спойлеров. Порядок важен: герои, места, слова - по индексу. */
+private val GUIDE_TABS = listOf(TAB_CHAPTERS, TAB_HEROES, TAB_PLACES, TAB_WORDS, TAB_TIME)
 
 /** Статья справочника: имена, роль книжным шрифтом, связи, записи по главам. */
 @Composable

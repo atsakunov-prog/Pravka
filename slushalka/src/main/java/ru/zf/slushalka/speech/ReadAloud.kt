@@ -71,7 +71,18 @@ class ReadAloud(private val app: SlushalkaApp) {
         val server: Boolean = false,
         /** Голос сервера готовится: первое слово ещё не пришло. */
         val preparing: Boolean = false,
-    )
+        /**
+         * Читается не книга, а её пересказ «за N минут» из разбора (29.11.2026,
+         * владелец: «прослушать книгу за 15, 30, 60 минут»); 0 - книга. Место
+         * чтения и журнал подходов пересказ не трогает: это не книга.
+         */
+        val retell: Int = 0,
+        /** Длина читаемого текста - для полоски мини-плеера. */
+        val length: Int = 0,
+    ) {
+        /** Сколько прочитано - доля текста. */
+        val share: Float get() = if (length > 0) (charOffset.toFloat() / length).coerceIn(0f, 1f) else 0f
+    }
 
     private val _state = MutableStateFlow(State(rate = app.settings.now().ttsRate))
 
@@ -105,6 +116,8 @@ class ReadAloud(private val app: SlushalkaApp) {
     }
 
     private var text: BookText? = null
+    /** Пересказ, а не книга: минуты; 0 - книга (см. [State.retell]). */
+    private var retell = 0
     private var pieces: List<Piece> = emptyList()
     private var current = -1
     /**
@@ -327,9 +340,12 @@ class ReadAloud(private val app: SlushalkaApp) {
     // --------------------------------------------------------------- команды
 
     /** Начать с [fromChar]: с фразы, в которой стоит это место, а не с начала абзаца. */
-    fun start(book: Book, bookText: BookText, fromChar: Int) {
+    fun start(book: Book, bookText: BookText, fromChar: Int, retell: Int = 0) {
         // Аудиокнига в плеере и синтез разом - каша; плеер ставится на паузу.
         app.player.pauseForAsking()
+        // И пересказ «за 15 минут» записью - тоже.
+        app.clip.stop()
+        this.retell = retell
         text = bookText
         pieces = buildPieces(bookText)
         lastSavedBlock = -1
@@ -339,7 +355,9 @@ class ReadAloud(private val app: SlushalkaApp) {
         serverRetries = 0
         serverNote = null
         _state.value = _state.value.copy(
-            bookId = book.id, title = book.title, active = true, error = null,
+            bookId = book.id,
+            title = if (retell > 0) "${book.title} · за $retell минут" else book.title,
+            active = true, error = null, retell = retell, length = bookText.length,
         )
         if (pieces.isEmpty()) {
             _state.value = _state.value.copy(active = false, error = "В книге нечего читать вслух")
@@ -375,7 +393,7 @@ class ReadAloud(private val app: SlushalkaApp) {
             val block = pieces.getOrNull(current.coerceAtLeast(0))?.block ?: lastSavedBlock
             savePlace(s.charOffset, block, force = true)
         }
-        app.journal.stopped(s.charOffset.toLong())
+        if (retell == 0) app.journal.stopped(s.charOffset.toLong())
     }
 
     fun resume() {
@@ -410,8 +428,32 @@ class ReadAloud(private val app: SlushalkaApp) {
         speakFrom(target)
     }
 
+    /**
+     * На главу вперёд или назад - мини-плеер (29.11.2026, владелец: «перелистывание
+     * глав, всё как в аудиокниге»). «Назад» с середины главы - к её началу, ещё
+     * раз - к предыдущей.
+     */
+    fun chapter(delta: Int) {
+        val s = _state.value
+        val t = text ?: return
+        if (!s.active || pieces.isEmpty() || t.chapters.size < 2) return
+        val i = t.chapterIndexAt(s.charOffset).coerceAtLeast(0)
+        val target = when {
+            delta > 0 -> t.chapters.getOrNull(i + 1)?.start ?: return
+            s.charOffset > t.chapters[i].start + 300 -> t.chapters[i].start
+            else -> t.chapters.getOrNull(i - 1)?.start ?: t.chapters[i].start
+        }
+        val index = pieces.indexOfFirst { it.start >= target }.takeIf { it >= 0 } ?: return
+        stallKicked = false
+        speakFrom(index)
+    }
+
+    /** Глав больше одной - мини-плееру есть что листать. */
+    fun hasChapters(): Boolean = (text?.chapters?.size ?: 0) > 1
+
     fun stop() {
         val s = _state.value
+        if (retell > 0) app.retelling.stopped()
         generation++
         runCatching { tts?.stop() }
         server.stop()
@@ -421,7 +463,8 @@ class ReadAloud(private val app: SlushalkaApp) {
         abandonFocus()
         pausedByFocus = false
         pendingStart = null
-        if (s.active && s.speaking) app.journal.stopped(s.charOffset.toLong())
+        if (s.active && s.speaking && retell == 0) app.journal.stopped(s.charOffset.toLong())
+        retell = 0
         _state.value = State(rate = s.rate, ready = s.ready)
         scheduleRelease(STOPPED_HOLD_MS)
     }
@@ -562,7 +605,7 @@ class ReadAloud(private val app: SlushalkaApp) {
         }
         if (a != serverChunkAt) {
             serverChunkAt = a
-            _state.value.bookId?.let { app.journal.aloud(it, a) }
+            if (retell == 0) _state.value.bookId?.let { app.journal.aloud(it, a) }
         }
     }
 
@@ -575,6 +618,8 @@ class ReadAloud(private val app: SlushalkaApp) {
      * раза в 15 секунд (чаще диску и синхронизации незачем), на паузе - сразу.
      */
     private fun savePlace(at: Int, block: Int, force: Boolean = false) {
+        // Пересказ - не книга: его знаки не место чтения.
+        if (retell > 0) return
         val now = SystemClock.elapsedRealtime()
         if (!force && block == lastSavedBlock && now - lastSaveAt < SAVE_EVERY_MS) return
         lastSavedBlock = block
@@ -620,7 +665,7 @@ class ReadAloud(private val app: SlushalkaApp) {
     private fun finish() {
         val t = text
         val s = _state.value
-        if (t != null && s.bookId != null) app.state.saveReadChar((t.length - 1).coerceAtLeast(0))
+        if (t != null && s.bookId != null && retell == 0) app.state.saveReadChar((t.length - 1).coerceAtLeast(0))
         stop()
     }
 
@@ -678,7 +723,7 @@ class ReadAloud(private val app: SlushalkaApp) {
         savePlace(piece.start, piece.block)
         // В журнал подходов - каждый кусок: из шага между ними считаются
         // прочитанные знаки, а время идёт от пуска до паузы.
-        _state.value.bookId?.let { app.journal.aloud(it, piece.start) }
+        if (retell == 0) _state.value.bookId?.let { app.journal.aloud(it, piece.start) }
         enqueueUpTo(index + 1, gen)
     }
 

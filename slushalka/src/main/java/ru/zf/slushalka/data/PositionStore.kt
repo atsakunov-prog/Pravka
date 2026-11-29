@@ -42,7 +42,15 @@ data class BookState(
     val listenAt: Long = 0,
     /** Когда место чтения поставлено чтением: листанием или озвучкой. */
     val readAt: Long = 0,
+    /**
+     * Когда книгу отложили рукой (29.11.2026, «Отложено» на полке). Книга
+     * отложена, пока её не тронули позже: открыл, послушал, полистал - и она
+     * сама вернулась в «Читаю сейчас», снимать отметку не нужно.
+     */
+    val shelvedAt: Long = 0,
 ) {
+    /** Отложена рукой и с тех пор не тронута. */
+    val shelved: Boolean get() = shelvedAt > 0 && shelvedAt >= maxOf(listenAt, readAt)
     /** Слушали позже, чем читали: место в записи главнее места в тексте. */
     val listenedLast: Boolean get() = listenAt > readAt
     /** Доля прочитанного глазами; 0 - не открывали или длина неизвестна. */
@@ -62,6 +70,7 @@ data class BookState(
         .put("chars", textChars)
         .put("listenAt", listenAt)
         .put("readAt", readAt)
+        .put("shelved", shelvedAt)
         .put("history", JSONArray().apply {
             history.forEach { put(JSONObject().put("abs", it.absMs).put("at", it.at)) }
         })
@@ -85,6 +94,7 @@ data class BookState(
                 // становится временем каждого.
                 listenAt = o.optLong("listenAt", o.optLong("at")),
                 readAt = o.optLong("readAt", if (o.optInt("read", -1) >= 0) o.optLong("at") else 0L),
+                shelvedAt = o.optLong("shelved"),
                 history = (0 until h.length()).map {
                     val m = h.getJSONObject(it)
                     Mark(m.optLong("abs"), m.optLong("at"))
@@ -111,7 +121,8 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
     val listen = remote.listenAt > local.listenAt
     val read = remote.readChar >= 0 && remote.readAt > local.readAt
     val finishedNews = remote.updatedAt > local.updatedAt && remote.finished != local.finished
-    if (!listen && !read && !finishedNews) return local to Merged(false, false, local)
+    val shelvedNews = remote.shelvedAt > local.shelvedAt
+    if (!listen && !read && !finishedNews && !shelvedNews) return local to Merged(false, false, local)
     var s = local
     if (listen) {
         s = s.copy(fileIndex = remote.fileIndex, posMs = remote.posMs, absMs = remote.absMs, listenAt = remote.listenAt)
@@ -124,6 +135,7 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
         )
     }
     if (remote.updatedAt > local.updatedAt) s = s.copy(finished = remote.finished)
+    if (shelvedNews) s = s.copy(shelvedAt = remote.shelvedAt)
     s = s.copy(updatedAt = maxOf(local.updatedAt, remote.updatedAt, s.listenAt, s.readAt))
     return s to Merged(listen, read, local)
 }
@@ -151,6 +163,7 @@ fun mergeCopies(into: BookState, from: BookState, fromAnchors: Boolean): BookSta
         listenedMs = into.listenedMs + from.listenedMs,
         history = (into.history + from.history).sortedBy { it.at }.distinct().takeLast(40),
         finished = newer.finished,
+        shelvedAt = maxOf(into.shelvedAt, from.shelvedAt),
         updatedAt = maxOf(into.updatedAt, from.updatedAt, s.updatedAt),
     )
     return s
@@ -291,6 +304,30 @@ class PositionStore(context: Context) {
     fun touchLast(bookId: String) {
         if (lastBookId == bookId) return
         lastBookId = bookId
+        persist()
+    }
+
+    /**
+     * «Прочитано» рукой (29.11.2026): раньше прочитанной книга становилась
+     * только на 98%, а последние страницы - примечания, их не листают. Снять -
+     * тем же тапом. Время новое: отметка едет на другие устройства.
+     */
+    @Synchronized
+    fun setFinished(bookId: String, on: Boolean) {
+        val s = states[bookId] ?: BookState(bookId)
+        if (s.finished == on) return
+        states[bookId] = s.copy(finished = on, updatedAt = System.currentTimeMillis())
+        persist()
+    }
+
+    /** «Отложить»: книга уходит из «Читаю сейчас», пока её не тронут. null - вернуть сейчас. */
+    @Synchronized
+    fun setShelved(bookId: String, on: Boolean) {
+        val s = states[bookId] ?: BookState(bookId)
+        val now = System.currentTimeMillis()
+        states[bookId] = if (on) s.copy(shelvedAt = now, updatedAt = now)
+        // Вернуть - то же, что тронуть: место чтения не меняется, отметка снимается.
+        else s.copy(shelvedAt = 0L, updatedAt = now)
         persist()
     }
 

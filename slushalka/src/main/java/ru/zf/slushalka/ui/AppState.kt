@@ -829,6 +829,34 @@ class AppState(private val app: SlushalkaApp) {
 
     fun stateOf(bookId: String): BookState = app.positions.get(bookId)
 
+    /** «Прочитано» рукой - и снять (29.11.2026). Едет на другие устройства с местами. */
+    fun setFinished(bookId: String, on: Boolean) {
+        app.positions.setFinished(bookId, on)
+        bump()
+        schedulePush(bookId)
+    }
+
+    /** «Отложить» (true) и «Вернуть в читаю» (false). */
+    fun setShelved(bookId: String, on: Boolean) {
+        app.positions.setShelved(bookId, on)
+        bump()
+        schedulePush(bookId)
+    }
+
+    /** Попросить читалку начать озвучку с места чтения, как только текст книги поднимется. */
+    private val _voiceRequest = MutableStateFlow<String?>(null)
+    val voiceRequest: StateFlow<String?> = _voiceRequest
+
+    fun requestVoice(bookId: String) {
+        _voiceRequest.value = bookId
+    }
+
+    fun takeVoiceRequest(bookId: String): Boolean {
+        if (_voiceRequest.value != bookId) return false
+        _voiceRequest.value = null
+        return true
+    }
+
     // ------------------------------------------------- звук <-> текст
 
     /** Чем кончилась сверка места по звуку. */

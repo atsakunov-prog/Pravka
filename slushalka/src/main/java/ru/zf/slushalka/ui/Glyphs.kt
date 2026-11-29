@@ -1654,4 +1654,76 @@ object Glyphs {
             }
         }
     }
+
+    /** Глава вперёд - мини-плеер (29.11.2026). */
+    val SkipNext: ImageVector by lazy {
+        materialIcon(name = "Glyphs.SkipNext") {
+            materialPath {
+                moveTo(6.0f, 18.0f)
+                lineToRelative(8.5f, -6.0f)
+                lineTo(6.0f, 6.0f)
+                verticalLineToRelative(12.0f)
+                close()
+                moveTo(16.0f, 6.0f)
+                verticalLineToRelative(12.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineTo(6.0f)
+                horizontalLineToRelative(-2.0f)
+                close()
+            }
+        }
+    }
+
+    /** Глава назад. */
+    val SkipPrevious: ImageVector by lazy {
+        materialIcon(name = "Glyphs.SkipPrevious") {
+            materialPath {
+                moveTo(6.0f, 6.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineToRelative(12.0f)
+                horizontalLineTo(6.0f)
+                close()
+                moveTo(9.5f, 12.0f)
+                lineToRelative(8.5f, 6.0f)
+                verticalLineTo(6.0f)
+                close()
+            }
+        }
+    }
+
+    /** Абзац вперёд. */
+    val FastForward: ImageVector by lazy {
+        materialIcon(name = "Glyphs.FastForward") {
+            materialPath {
+                moveTo(4.0f, 18.0f)
+                lineToRelative(8.5f, -6.0f)
+                lineTo(4.0f, 6.0f)
+                verticalLineToRelative(12.0f)
+                close()
+                moveTo(13.0f, 6.0f)
+                verticalLineToRelative(12.0f)
+                lineToRelative(8.5f, -6.0f)
+                lineTo(13.0f, 6.0f)
+                close()
+            }
+        }
+    }
+
+    /** Абзац назад. */
+    val FastRewind: ImageVector by lazy {
+        materialIcon(name = "Glyphs.FastRewind") {
+            materialPath {
+                moveTo(11.0f, 18.0f)
+                verticalLineTo(6.0f)
+                lineToRelative(-8.5f, 6.0f)
+                lineToRelative(8.5f, 6.0f)
+                close()
+                moveTo(11.5f, 12.0f)
+                lineToRelative(8.5f, 6.0f)
+                verticalLineTo(6.0f)
+                lineToRelative(-8.5f, 6.0f)
+                close()
+            }
+        }
+    }
 }

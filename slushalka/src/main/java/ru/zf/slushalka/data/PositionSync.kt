@@ -199,7 +199,7 @@ class PositionSync(private val context: Context) {
             put("at", System.currentTimeMillis())
             put("books", JSONObject().apply {
                 states.forEach { (id, s) ->
-                    if (s.listenAt <= 0 && s.readAt <= 0 && !s.finished) return@forEach
+                    if (s.listenAt <= 0 && s.readAt <= 0 && !s.finished && s.shelvedAt <= 0) return@forEach
                     put(id, JSONObject().apply {
                         if (s.listenAt > 0) {
                             put("listen", JSONObject()
@@ -209,6 +209,7 @@ class PositionSync(private val context: Context) {
                             put("read", JSONObject().put("char", s.readChar).put("of", s.textChars).put("at", s.readAt))
                         }
                         put("finished", s.finished)
+                        if (s.shelvedAt > 0) put("shelved", s.shelvedAt)
                         put("at", s.updatedAt)
                     })
                 }
@@ -236,6 +237,7 @@ class PositionSync(private val context: Context) {
                         textChars = r?.optInt("of") ?: 0,
                         readAt = r?.optLong("at") ?: 0L,
                         finished = b.optBoolean("finished"),
+                        shelvedAt = b.optLong("shelved"),
                         updatedAt = b.optLong("at"),
                     )
                 }.toMap(),

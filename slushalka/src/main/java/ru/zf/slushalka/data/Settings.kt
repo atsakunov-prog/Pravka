@@ -221,6 +221,15 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         /** Группы на полке: без групп, серии, авторы - в том же порядке. */
         val shelfGroup: String = GROUP_SERIES,
         /**
+         * Своя полка устройства (29.11.2026, П7 ревизии): категории и теги
+         * сервера через «|» («Детская|Подростковая|дети 8–12»), имя чипа и
+         * включена ли. Это фильтр, а не замок: «Вся библиотека» - одним
+         * касанием рядом. Задаётся набором устройства ([Preset]).
+         */
+        val shelfOnly: String = "",
+        val shelfOnlyName: String = "",
+        val shelfOnlyOn: Boolean = true,
+        /**
          * Имя этого устройства в синхронизации мест: у каждого устройства свой
          * файл мест. Пусто - модель телефона.
          */
@@ -355,6 +364,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 shelfLayout = p[KEY_SHELF_LAYOUT]?.takeIf { it in LAYOUTS } ?: LAYOUT_GRID,
                 shelfSort = p[KEY_SHELF_SORT]?.takeIf { it in SORTS } ?: SORT_ADDED,
                 shelfGroup = p[KEY_SHELF_GROUP]?.takeIf { it in GROUPS } ?: GROUP_SERIES,
+                shelfOnly = p[KEY_SHELF_ONLY].orEmpty(),
+                shelfOnlyName = p[KEY_SHELF_ONLY_NAME].orEmpty(),
+                shelfOnlyOn = p[KEY_SHELF_ONLY_ON] ?: true,
                 deviceName = p[KEY_DEVICE_NAME] ?: "",
                 parentPin = p[KEY_PARENT_PIN] ?: "",
             )
@@ -560,6 +572,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setShelfLayout(v: String) = edit { if (v in LAYOUTS) it[KEY_SHELF_LAYOUT] = v }
     suspend fun setShelfSort(v: String) = edit { if (v in SORTS) it[KEY_SHELF_SORT] = v }
     suspend fun setShelfGroup(v: String) = edit { if (v in GROUPS) it[KEY_SHELF_GROUP] = v }
+    suspend fun setShelfOnlyOn(on: Boolean) = edit { it[KEY_SHELF_ONLY_ON] = on }
     suspend fun setDeviceName(v: String) = edit { it[KEY_DEVICE_NAME] = v.trim() }
     suspend fun setParentPin(v: String) = edit { it[KEY_PARENT_PIN] = v.trim() }
 
@@ -585,6 +598,15 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         put(KEY_CLOUD_DIR, if (dir.isNotEmpty() && dir.trim('/').isEmpty()) ROOT_DIR else dir.trim('/'))
         put(KEY_API, j.optString("apiKey").trim())
         j.optString("readerDevice").takeIf { it in DEVICES }?.let { put(KEY_R_DEVICE, it) }
+        // Своя полка: {"name": "Детям и подросткам", "only": ["Детская", "Подростковая", "дети 8–12"]}.
+        j.optJSONObject("shelf")?.let { o ->
+            val only = o.optJSONArray("only")?.let { a -> (0 until a.length()).map { a.optString(it).trim() } }
+                .orEmpty().filter { it.isNotBlank() && '|' !in it }
+            if (only.isNotEmpty()) {
+                put(KEY_SHELF_ONLY, only.joinToString("|"))
+                put(KEY_SHELF_ONLY_NAME, o.optString("name").trim().ifBlank { only.joinToString(", ") })
+            }
+        }
         // Родительский код - солью и хешем, как в Genius: {"iter", "salt", "hash"}.
         j.optJSONObject("parentPin")?.let { o ->
             val iter = o.optInt("iter")
@@ -1071,6 +1093,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         // «по сериям» - с ним новый заводской порядок до владельца не доехал бы.
         private val KEY_SHELF_SORT = stringPreferencesKey("shelf_order")
         private val KEY_SHELF_GROUP = stringPreferencesKey("shelf_group")
+        private val KEY_SHELF_ONLY = stringPreferencesKey("shelf_only")
+        private val KEY_SHELF_ONLY_NAME = stringPreferencesKey("shelf_only_name")
+        private val KEY_SHELF_ONLY_ON = booleanPreferencesKey("shelf_only_on")
         private val KEY_DEVICE_NAME = stringPreferencesKey("device_name")
         private val KEY_PARENT_PIN = stringPreferencesKey("parent_pin")
         private val KEY_PRESET_MARK = stringPreferencesKey("preset_mark")

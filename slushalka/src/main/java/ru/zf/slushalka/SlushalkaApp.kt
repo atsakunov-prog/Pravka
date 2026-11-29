@@ -72,6 +72,10 @@ class SlushalkaApp : Application() {
     lateinit var shelf: ru.zf.slushalka.data.ShelfSync; private set
     lateinit var catalog: CatalogState; private set
     lateinit var readAloud: ReadAloud; private set
+    /** Пересказы «за 15 / 30 / 60 минут» голосом (29.11.2026). */
+    lateinit var retelling: ru.zf.slushalka.player.Retelling; private set
+    /** Пульт мини-плеера: запись или голос - одними кнопками. */
+    lateinit var listening: ru.zf.slushalka.player.Listening; private set
     lateinit var advisor: Advisor; private set
 
     override fun onCreate() {
@@ -124,6 +128,8 @@ class SlushalkaApp : Application() {
         cloudBooks = ru.zf.slushalka.data.CloudBooks(this)
         catalog = CatalogState(this)
         readAloud = ReadAloud(this)
+        retelling = ru.zf.slushalka.player.Retelling(this)
+        listening = ru.zf.slushalka.player.Listening(this)
         player.artworkFor = { bookId, absMs -> state.pictureUriAt(bookId, absMs) }
         // Полка поднимается последней: её пересборка зовёт сверку, а та - всё
         // хозяйство выше.

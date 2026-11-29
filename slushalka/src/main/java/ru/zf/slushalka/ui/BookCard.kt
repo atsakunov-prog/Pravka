@@ -31,6 +31,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -99,8 +102,15 @@ internal fun BookCard(
     /** Слушать; null - звука нет. */
     onListen: (() -> Unit)?,
     onRemind: (() -> Unit)?,
-    onRazbor: (() -> Unit)?,
+    /** Справочник вместе с разбором (29.11.2026: одна кнопка); null - текста нет. */
+    onGuide: (() -> Unit)?,
     onTalk: (() -> Unit)?,
+    /** «Отложить» или «Вернуть в Читаю сейчас»; null - книга не начата. */
+    onShelve: (() -> Unit)?,
+    /** «Прочитано» рукой и снять. */
+    onFinished: (Boolean) -> Unit,
+    /** Тап по мини-плееру внизу карточки. */
+    onMini: (ru.zf.slushalka.player.Listening.Now) -> Unit,
     onSeries: (String) -> Unit,
     /** Заметка - открыть книгу на её месте. */
     onNote: (Note) -> Unit,
@@ -249,7 +259,7 @@ internal fun BookCard(
                 val started = progress.started
                 if (onListen != null) {
                     MainButton(
-                        if (started && !readFirst && st.listenAt > 0) "Продолжить" else "Слушать",
+                        if (started && !readFirst && st.listenAt > 0 && book.hasAudio) "Продолжить" else "Слушать",
                         Glyphs.Headphones,
                         primary = !readFirst,
                         modifier = Modifier.weight(1f),
@@ -266,6 +276,9 @@ internal fun BookCard(
                     )
                 }
             }
+            // Книга за 15 / 30 / 60 минут (29.11.2026, владелец: «читать, слушать,
+            // слушать 15, слушать 30, слушать 60» - кнопками на странице книги).
+            if (has.text) RetellRow(app, entry.local ?: book, server)
             if (onRemind != null) {
                 Spacer(Modifier.height(8.dp))
                 FilledTonalButton(onClick = onRemind, modifier = Modifier.fillMaxWidth()) {
@@ -293,12 +306,12 @@ internal fun BookCard(
                         ),
                     )
                 }
-                if (has.razbor) add(Fact(Glyphs.Lightbulb, "Разбор книги", "о книге, главы, идеи, за 15 минут"))
+                if (has.razbor) add(Fact(Glyphs.MenuBook, "Справочник и разбор", "главы, герои, идеи, пересказы за 15, 30 и 60 минут"))
                 if (!has.audio && has.text) add(
                     Fact(
                         Glyphs.RecordVoiceOver, "Без записи",
-                        if (app.readAloud.server.available()) "читает голос сервера - «Озвучить» в читалке"
-                        else "читает голос телефона - «Озвучить» в читалке",
+                        if (app.readAloud.server.available()) "кнопка «Слушать» - читает голос сервера"
+                        else "кнопка «Слушать» - читает голос телефона",
                     ),
                 )
             }
@@ -364,9 +377,15 @@ internal fun BookCard(
 
             // ---------------------------------------------------- ещё с книгой
             val more = listOfNotNull(
-                onRazbor?.let { Action(Glyphs.Lightbulb, "Разбор книги", "о книге, идеи, линзы, книга за 15 минут", it) },
+                onGuide?.let { Action(Glyphs.MenuBook, "Справочник", "главы, герои, места, идеи, цитаты, пересказы", it) },
                 onTalk?.let { Action(Glyphs.Forum, "Поговорить о книге", "темы от Claude, как после книжного клуба", it) },
                 series?.let { s -> Action(Glyphs.LibraryBooks, "Вся серия", "«${s.name}» на полке по номерам") { onSeries(s.name) } },
+                onShelve?.let {
+                    if (progress.later) Action(Glyphs.History, "Вернуть в «Читаю сейчас»", "снова наверху полки", it)
+                    else Action(Glyphs.Bedtime, "Отложить", "уйдёт из «Читаю сейчас», вернётся, когда откроешь", it)
+                },
+                if (progress.done) Action(Icons.Default.Close, "Снять «прочитано»", "книга снова считается начатой или новой") { onFinished(false) }
+                else Action(Icons.Default.Check, "Отметить прочитанной", "последние страницы - примечания, их не листают") { onFinished(true) },
             )
             if (more.isNotEmpty() || voice != null) {
                 Section("Ещё")
@@ -414,9 +433,12 @@ internal fun BookCard(
                     DangerRow("Удалить из библиотеки", "С полки на всех устройствах; сервер уберёт в «Удалённые»") { askRemove = true }
                 }
             }
-            Spacer(Modifier.height(32.dp))
+            // Место под мини-плеером: последняя строка карточки не прячется под ним.
+            Spacer(Modifier.height(if (app.listening.now.collectAsState().value != null) 150.dp else 32.dp))
         }
     }
+    // Мини-плеер - и в карточке (З2): ушёл посмотреть книгу, а звук идёт.
+    MiniPlayer(app, onOpen = onMini, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     // Под часами - подложка: прокрученный текст карточки не лезет под значки строки состояния.
     Box(
         Modifier
@@ -583,6 +605,107 @@ private fun DangerRow(title: String, hint: String, onClick: () -> Unit) {
         Column {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = c.error)
             Text(hint, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Ряд «Пересказ голосом: 15 · 30 · 60 мин» в карточке. Пересказы - из разбора
+ * сервера; разбор есть - кнопки сразу играют (голос сервера, мини-плеер
+ * внизу); разбора нет - кнопка открывает заказ с ценой, как в справочнике:
+ * траты на Claude - только по кнопке и с ценой.
+ */
+@Composable
+private fun RetellRow(app: SlushalkaApp, book: ru.zf.slushalka.library.Book, server: ru.zf.slushalka.data.ServerLibrary.ServerBook?) {
+    val c = MaterialTheme.colorScheme
+    val known = app.razbor.known(book, server)
+    val razbors by app.razbor.states.collectAsState()
+    val speech by app.readAloud.state.collectAsState()
+    val preparing by app.retelling.preparing.collectAsState()
+    val error by app.retelling.error.collectAsState()
+    var r by remember(book.id) { mutableStateOf(razbors[book.id]) }
+    var looked by remember(book.id) { mutableStateOf(false) }
+    var ordering by remember(book.id) { mutableStateOf(false) }
+    var text by remember(book.id) { mutableStateOf<ru.zf.slushalka.text.BookText?>(null) }
+    LaunchedEffect(book.id, known, razbors[book.id]) {
+        r = razbors[book.id] ?: if (known) app.retelling.razborOf(book) else null
+        looked = true
+    }
+    LaunchedEffect(ordering) {
+        if (ordering && text == null) text = app.retelling.textOf(book)
+    }
+    val rz = r
+    val sums = rz?.summaries.orEmpty().map { it.first }
+    // Короткой книге сервер не делает 30 и 60: часовой пересказ двухчасовой пьесы бессмыслен.
+    val minutes = if (rz != null && !rz.isOld) sums.ifEmpty { listOf(15) } else listOf(15, 30, 60)
+    Spacer(Modifier.height(14.dp))
+    Text("ПЕРЕСКАЗ ГОЛОСОМ", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        minutes.forEach { m ->
+            val on = speech.active && speech.bookId == book.id && speech.retell == m
+            val ready = m in sums
+            val busy = preparing == (book.id to m)
+            OutlinedButton(
+                onClick = {
+                    when {
+                        ready -> app.retelling.play(book, m)
+                        app.razbor.canOrder(book) -> ordering = !ordering
+                        else -> app.state.say("Пересказы делает разбор на сервере, а этой книги в домашней библиотеке нет")
+                    }
+                },
+                enabled = looked,
+                colors = if (on) ButtonDefaults.outlinedButtonColors(containerColor = c.primaryContainer)
+                else ButtonDefaults.outlinedButtonColors(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                if (busy) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        if (on && speech.speaking) Glyphs.StopCircle else Glyphs.Headphones,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("$m мин", maxLines = 1)
+            }
+        }
+    }
+    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error) }
+    if (looked && rz == null && !ordering) {
+        Text(
+            "Пересказов пока нет: их сделает разбор книги на сервере - по кнопке, с ценой.",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    if (looked && rz?.isOld == true && !ordering) {
+        Text(
+            "Разбор сделан до пересказов на 30 и 60 минут - «30» и «60» дополнят его.",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    if (ordering) {
+        val t = text
+        Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(c.surfaceContainerLow)
+                .padding(12.dp),
+        ) {
+            if (t == null) {
+                Text("Читаю текст для прикидки…", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                RazborOrderPanel(app, book, t)
+            }
         }
     }
 }
