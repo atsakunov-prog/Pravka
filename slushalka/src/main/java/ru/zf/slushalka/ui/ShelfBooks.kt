@@ -34,19 +34,24 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
@@ -94,15 +99,13 @@ internal fun bookHeight(width: Dp): Dp = markRoom(width) + (width * (1f - EDGE_S
  * торчащая из них (29.11.2026: «неправильная изометрия - надо, чтобы стояла
  * прямо на полке, тогда видны страницы справа и сверху»).
  */
-private fun topRoom(width: Dp): Dp = width * 0.06f + 9.dp
+private fun topRoom(width: Dp): Dp = width * 0.08f + 10.dp
 private fun markRoom(width: Dp): Dp = topRoom(width)
 
 /** Доля ширины обложки под корешок слева. */
 private const val SPINE_BAND = 0.085f
 
-/** Наклон глубины: на единицу толщины - столько вправо и столько вверх. */
-private const val DEPTH_X = 0.72f
-private const val DEPTH_Y = 0.30f
+
 
 /** Под книгой - место под тень. */
 private val BOOK_FOOT = 4.dp
@@ -124,6 +127,54 @@ private fun marksOn(app: SlushalkaApp): Boolean = app.state.prefs.collectAsState
  * постоянный (от названия), чтобы полка не дрожала. На электронной бумаге -
  * плоская обложка в рамке: градиенты там - растр.
  */
+/**
+ * Камера полки (30.11.2026, владелец: «углы корешка, страниц и полки должны
+ * совпадать… больше физики: чтобы было видно, как перспектива книги меняется
+ * в зависимости от того, где она стоит»). Одна точка схода на весь экран -
+ * глаз чуть выше середины; всё, что уходит вглубь (верх и срез книг, верх и
+ * днище доски), сходится в неё. Отсюда физика сама: книга левее глаза
+ * показывает срез справа, правее - корешок слева; полка ниже глаза видна
+ * сверху, выше - снизу, и её кромка закрывает низ книг; при прокрутке
+ * перспектива каждой книги меняется.
+ */
+internal class ShelfCam(val vp: Offset, val z0: Float) {
+    /** Во сколько раз меньше то, что лежит на [depth] пикселей глубже экрана. */
+    fun scale(depth: Float) = z0 / (z0 + depth)
+
+    /** Точка на глубине [depth] позади точки экрана [p] (в координатах окна). */
+    fun back(p: Offset, depth: Float): Offset {
+        val s = scale(depth)
+        return Offset(vp.x + (p.x - vp.x) * s, vp.y + (p.y - vp.y) * s)
+    }
+}
+
+@Composable
+internal fun rememberShelfCam(): ShelfCam {
+    val win = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    return androidx.compose.runtime.remember(win) {
+        ShelfCam(Offset(win.width / 2f, win.height * 0.44f), win.height.toFloat().coerceAtLeast(1f) * 0.95f)
+    }
+}
+
+private fun lerpO(a: Offset, b: Offset, f: Float) = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
+
+private fun quad(a: Offset, b: Offset, c: Offset, d: Offset) = Path().apply {
+    moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y); lineTo(d.x, d.y); close()
+}
+
+/** Во сколько раз толщину книги показывать больше настоящей: тонкая книга иначе - картонка. */
+private const val THICK_GAIN = 2.4f
+
+/**
+ * Корешок, заворачивающий на лицевую сторону, - полоса слева от обложки, доля
+ * её ширины. Не поверх картинки: 30.11.2026 владелец - «чтобы корешок не
+ * отрезал слева».
+ */
+private const val SPINE_WRAP = 0.07f
+
+/** Пикселей картинки обреза на пиксель толщины и высоты книги: листы видны, но не рябят. */
+private const val PAGE_TEX = 1.1f
+
 @Composable
 internal fun BookBody(
     app: SlushalkaApp,
@@ -135,10 +186,7 @@ internal fun BookBody(
     eink: Boolean,
     modifier: Modifier = Modifier,
     tilt: Boolean = true,
-    /**
-     * Стоит на доске (деревянные полки): ровно, без наклона, тень - на доске
-     * (владелец: «если стоят - стоят ровно»).
-     */
+    /** Стоит на доске (деревянные полки): ровно, без наклона, тень - на доске, рост - свой. */
     onShelf: Boolean = false,
 ) {
     if (eink) {
@@ -147,8 +195,9 @@ internal fun BookBody(
     }
     BoxWithConstraints(modifier) {
         val w = maxWidth
-        val coverW = w * (1f - EDGE_SHARE)
-        val coverH = coverW / COVER_RATIO
+        // Место под лицевую сторону самой большой книги; справа - под срез страниц.
+        val frontMax = w * (1f - EDGE_SHARE)
+        val tallest = frontMax / COVER_RATIO
         val top = topRoom(w)
         val seed = abs(book.id.hashCode())
         val marks = marksOn(app)
@@ -156,194 +205,206 @@ internal fun BookBody(
         val lift = if (tilt && !onShelf) (((seed / 9) % 5) - 2) * 0.5f else 0f
         val share = if (progress.done) 1f else progress.share.coerceIn(0f, 1f)
         val reading = progress.started && !progress.done && marks
-        // Корешок и крышки - средним цветом обложки, чуть темнее (владелец:
-        // «сделать им корешки, как в библиотеке, чуть темнее среднего цвета обложки»).
+        // Корешок и крышки - средним цветом обложки, чуть темнее; поверх - ткань или кожа.
         val spine = spineColor(app, book)
+        val binding = rememberBinding(book)
+        val pagesTex = rememberTex("book_pages", seed / 3)
+        val cam = rememberShelfCam()
+        // Где книга в окне - читается при рисовании: прокрутка перерисовывает,
+        // но не пересобирает экран.
+        val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+        // Обложка целиком (30.11.2026, владелец: «обложки обрезаются по краям -
+        // чтобы корешок не отрезал слева, а края книжки не обрезали книжку»):
+        // книга - в пропорциях своей обложки, квадратная аудиокнига - квадратная.
+        val cover = rememberCover(app, book)
+        val art = cover?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
+        val aspect = (art ?: COVER_RATIO).coerceIn(0.55f, 1.0f)
+        // И разного роста, как в жизни (владелец, там же): от 84 до 100%, свой у книги.
+        val grow = if (onShelf) 0.84f + 0.16f * (((seed / 13) % 101) / 100f) else 1f
+        var coverH = tallest * grow
+        var coverW = coverH * aspect
+        if (coverW * (1f + SPINE_WRAP) > frontMax) {
+            coverW = frontMax / (1f + SPINE_WRAP)
+            coverH = coverW / aspect
+        }
+        val bandW = coverW * SPINE_WRAP
+        val frontW = coverW + bandW
+        val x0 = if (onShelf) (frontMax - frontW) / 2 else 0.dp
+        val yTop = top + (tallest - coverH)
         Box(
             Modifier
                 .width(w)
-                .height(top + coverH + BOOK_FOOT)
+                .height(top + tallest + BOOK_FOOT)
                 .offset(y = lift.dp)
                 .graphicsLayer {
                     rotationZ = angle
                     transformOrigin = TransformOrigin(0.5f, 0.95f)
-                },
+                }
+                .onGloballyPositioned { origin.value = it.positionInWindow() },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val y0 = top.toPx()
-                val cw = coverW.toPx()
-                val ch = coverH.toPx()
-                val y1 = y0 + ch
-                // Толщина книги - по страницам; уходит вглубь вверх и вправо
-                // (смотрим сверху-справа, как на полку): видны верх страниц и срез.
-                val t = ((3.5f + pages / 32f).coerceIn(4f, 17f) * (w.value / 98f)).dp.toPx()
-                val dx = (t * DEPTH_X).coerceAtMost((w - coverW).toPx() - 1f)
-                val dy = (t * DEPTH_Y).coerceAtMost(y0 - 1f)
+                val o = origin.value
+                val xl = x0.toPx()
+                val xr = xl + frontW.toPx()
+                val y0 = yTop.toPx()
+                val y1 = y0 + coverH.toPx()
+                val fw = xr - xl
+                // Толщина книги - по страницам; глубина уходит в точку схода.
+                val t = ((3.5f + pages / 32f).coerceIn(4f, 17f) * (coverW.value / 85f)).dp.toPx() * THICK_GAIN
+                fun back(p: Offset): Offset {
+                    val b = cam.back(p + o, t) - o
+                    // Верх не выше места над книгой: дальние книги внизу экрана.
+                    return if (b.y < 1f) Offset(b.x, 1f) else b
+                }
+                val ftl = Offset(xl, y0)
+                val ftr = Offset(xr, y0)
+                val fbl = Offset(xl, y1)
+                val fbr = Offset(xr, y1)
+                val btl = back(ftl)
+                val btr = back(ftr)
+                val bbl = back(fbl)
+                val bbr = back(fbr)
+                val topSeen = btl.y < y0 - 0.5f
+                val rightSeen = btr.x > xr + 0.5f
+                val leftSeen = btl.x < xl - 0.5f
                 if (onShelf) {
-                    // Тень на доске под книгой и за ней - вглубь, туда же, куда уходит книга.
-                    val shade = Path().apply {
-                        moveTo(0f, y1)
-                        lineTo(dx, y1 - dy)
-                        lineTo(cw + dx + 3.dp.toPx(), y1 - dy)
-                        lineTo(cw + 3.dp.toPx(), y1 + 1.5.dp.toPx())
-                        close()
-                    }
-                    drawPath(shade, Color.Black.copy(alpha = 0.38f))
+                    // Тень на доске - след книги и чуть вглубь.
+                    drawPath(quad(fbl, fbr, Offset(bbr.x + 3.dp.toPx(), bbr.y), bbl), Color.Black.copy(alpha = 0.42f))
+                    drawRect(
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), startY = y1, endY = y1 + BOOK_FOOT.toPx()),
+                        topLeft = Offset(xl, y1),
+                        size = Size(fw, BOOK_FOOT.toPx()),
+                    )
                 } else {
-                    // Тень под книгой - мягкая, тремя слоями.
                     for (i in 0..2) {
                         val g = (i + 1) * 1.6f
                         drawRoundRect(
                             Color.Black.copy(alpha = 0.10f - i * 0.025f),
-                            topLeft = Offset(g * 0.6f, y0 - dy + g),
-                            size = Size(cw + dx, ch + dy),
+                            topLeft = Offset(xl + g * 0.6f, y0 + g),
+                            size = Size(fw, y1 - y0),
                             cornerRadius = CornerRadius(3.dp.toPx()),
                         )
                     }
                 }
-                val paper = listOf(Color(0xFFF4EDE0), Color(0xFFD6C8AE))
-                // Срез справа: параллелограмм вглубь-вверх.
-                val side = Path().apply {
-                    moveTo(cw, y0)
-                    lineTo(cw + dx, y0 - dy)
-                    lineTo(cw + dx, y1 - dy)
-                    lineTo(cw, y1)
-                    close()
-                }
-                drawPath(side, Brush.horizontalGradient(listOf(Color(0xFFE6DCC8), Color(0xFFC2B194)), startX = cw, endX = cw + dx))
-                // Прочитанное - чуть темнее и теплее.
-                if (share > 0f) {
-                    val rx = dx * share
-                    val ry = dy * share
-                    val read = Path().apply {
-                        moveTo(cw, y0)
-                        lineTo(cw + rx, y0 - ry)
-                        lineTo(cw + rx, y1 - ry)
-                        lineTo(cw, y1)
-                        close()
-                    }
-                    drawPath(read, Color(0xFFB08A50).copy(alpha = 0.22f))
-                }
-                // Листы на срезе - неровно, как у настоящей книги: разный шаг,
-                // разная тень, пачки листов, пожелтевшие края (владелец:
-                // «страницы слишком ровно лежат, в настоящих книгах такого нет»).
-                val step = 1.1.dp.toPx()
-                val n = (dx / step).toInt().coerceAtLeast(2)
-                var rs = seed or 1
-                fun rnd(): Float {
-                    rs = (rs * 1103515245 + 12345) and 0x7fffffff
-                    return (rs % 1000) / 1000f
-                }
-                for (i in 1 until n) {
-                    val f = ((i + (rnd() - 0.5f) * 0.8f) / n).coerceIn(0.02f, 0.98f)
-                    val strong = rnd() < 0.18f
-                    drawLine(
-                        Color.Black.copy(alpha = if (strong) 0.16f + rnd() * 0.08f else 0.03f + rnd() * 0.06f),
-                        Offset(cw + dx * f, y0 - dy * f + 1f + rnd() * 1.5f),
-                        Offset(cw + dx * f, y1 - dy * f - 1f - rnd() * 1.5f),
-                        strokeWidth = if (strong) 0.9f else 0.6f,
-                    )
-                }
-                // Пачка листов светлее - торчит чуть дальше остальных.
-                run {
-                    val f = 0.2f + rnd() * 0.6f
-                    drawLine(Color.White.copy(alpha = 0.45f), Offset(cw + dx * f, y0 - dy * f + 2f), Offset(cw + dx * f, y1 - dy * f - 2f), strokeWidth = 1.2f)
-                }
-                // Края страниц желтеют и пылятся - сверху и снизу темнее.
-                drawPath(side, Brush.verticalGradient(
-                    0f to Color(0xFF8A6A3A).copy(alpha = 0.22f), 0.12f to Color.Transparent,
-                    0.88f to Color.Transparent, 1f to Color(0xFF6A5030).copy(alpha = 0.25f),
-                    startY = y0 - dy, endY = y1,
-                ))
-                // Верх страниц: параллелограмм над обложкой.
-                val head = Path().apply {
-                    moveTo(0f, y0)
-                    lineTo(dx, y0 - dy)
-                    lineTo(cw + dx, y0 - dy)
-                    lineTo(cw, y0)
-                    close()
-                }
-                drawPath(head, Brush.verticalGradient(paper, startY = y0, endY = y0 - dy))
-                drawPath(head, Brush.horizontalGradient(
-                    0f to Color.Transparent, 0.85f to Color.Transparent, 1f to Color(0xFF8A6A3A).copy(alpha = 0.25f),
-                    startX = 0f, endX = cw + dx,
-                ))
-                val m = (dy / (step * 0.8f)).toInt().coerceAtLeast(2)
-                for (i in 1 until m) {
-                    val f = ((i + (rnd() - 0.5f) * 0.7f) / m).coerceIn(0.05f, 0.95f)
-                    // Листы не до самого края: одни короче, другие торчат.
-                    val l0 = dx * f + 1f + rnd() * cw * 0.05f
-                    val l1 = cw + dx * f - 1f - rnd() * cw * 0.06f
-                    drawLine(
-                        Color.Black.copy(alpha = 0.03f + rnd() * 0.08f),
-                        Offset(l0, y0 - dy * f),
-                        Offset(l1, y0 - dy * f),
-                        strokeWidth = 0.6f,
-                    )
-                }
-                // Корешок сверху - торец переплёта цветом корешка.
-                val sw = cw * SPINE_BAND
-                drawPath(Path().apply {
-                    moveTo(0f, y0)
-                    lineTo(dx, y0 - dy)
-                    lineTo(sw + dx * 0.6f, y0 - dy)
-                    lineTo(sw, y0)
-                    close()
-                }, androidx.compose.ui.graphics.lerp(spine, Color.Black, 0.25f))
-                // Крышки - кромками цвета переплёта: передняя по верху обложки, задняя по дальним рёбрам.
                 val boardC = androidx.compose.ui.graphics.lerp(spine, Color.Black, 0.35f)
-                drawLine(boardC, Offset(dx, y0 - dy), Offset(cw + dx, y0 - dy), strokeWidth = 1.4.dp.toPx())
-                drawLine(boardC, Offset(cw + dx, y0 - dy), Offset(cw + dx, y1 - dy), strokeWidth = 1.4.dp.toPx())
-                drawLine(spine, Offset(sw, y0 - 0.6f), Offset(cw, y0 - 0.6f), strokeWidth = 1.3.dp.toPx())
-                drawLine(spine, Offset(cw - 0.5f, y0), Offset(cw - 0.5f, y1), strokeWidth = 1.2.dp.toPx())
-                // Закладка торчит из страниц сверху - там, где ты в книге.
-                if (reading) {
-                    val f = share.coerceIn(0.08f, 0.92f)
-                    val bx = cw * 0.74f + dx * f
-                    val by = y0 - dy * f
-                    val bw = 4.dp.toPx()
-                    val tip = (by - 8.dp.toPx()).coerceAtLeast(1f)
-                    val tab = Path().apply {
-                        moveTo(bx - bw / 2, by + 1f)
-                        lineTo(bx - bw / 2, tip + 1.5.dp.toPx())
-                        quadraticTo(bx - bw / 2, tip, bx, tip)
-                        quadraticTo(bx + bw / 2, tip, bx + bw / 2, tip + 1.5.dp.toPx())
-                        lineTo(bx + bw / 2, by + 1f)
-                        close()
+                // Корешок сбоку - когда книга правее глаза.
+                if (leftSeen) {
+                    val face = quad(btl, ftl, fbl, bbl)
+                    drawPath(face, spine)
+                    binding?.let { drawPath(face, it.tex.brush) }
+                    drawPath(face, Brush.horizontalGradient(
+                        listOf(Color.Black.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.25f)),
+                        startX = btl.x, endX = xl,
+                    ))
+                    val band = Color(0xFFD9B66A).copy(alpha = 0.45f)
+                    for (k in listOf(0.07f, 0.09f, 0.91f, 0.93f)) {
+                        drawLine(band, lerpO(btl, bbl, k), lerpO(ftl, fbl, k), strokeWidth = 1.dp.toPx())
                     }
-                    drawPath(tab, Color(0xFFB3362C))
-                    drawLine(Color.White.copy(alpha = 0.3f), Offset(bx - bw * 0.15f, tip + 2f), Offset(bx - bw * 0.15f, by), strokeWidth = 0.8f)
+                }
+                // Срез страниц справа - когда книга левее глаза: листы картинкой,
+                // натянутой в перспективе (вглубь сжимаются, как настоящие).
+                if (rightSeen) {
+                    val face = quad(ftr, btr, bbr, fbr)
+                    val sx = (seed % 397).toFloat()
+                    val sy = ((seed / 397) % 211).toFloat()
+                    val tex = pagesTex
+                    if (tex != null && tex.map(sx, sy, sx + t * PAGE_TEX, sy + (y1 - y0) * PAGE_TEX, ftr, btr, bbr, fbr)) {
+                        drawPath(face, tex.brush)
+                    } else {
+                        drawPath(face, Brush.horizontalGradient(listOf(Color(0xFFE9DFCB), Color(0xFFC4B396)), startX = xr, endX = btr.x))
+                    }
+                    // Вглубь - темнее: свет спереди.
+                    drawPath(face, Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.30f)), startX = xr, endX = btr.x))
+                    if (share > 0f) {
+                        drawPath(quad(ftr, lerpO(ftr, btr, share), lerpO(fbr, bbr, share), fbr), Color(0xFFB08A50).copy(alpha = 0.16f))
+                    }
+                    drawPath(face, Brush.verticalGradient(
+                        0f to Color(0xFF8A6A3A).copy(alpha = 0.22f), 0.12f to Color.Transparent,
+                        0.88f to Color.Transparent, 1f to Color(0xFF6A5030).copy(alpha = 0.25f),
+                        startY = btr.y, endY = y1,
+                    ))
+                    drawLine(boardC, btr, bbr, strokeWidth = 1.4.dp.toPx())
+                    drawLine(spine, ftr, fbr, strokeWidth = 1.2.dp.toPx())
+                }
+                // Верх: страницы между крышками и торец корешка - когда книга ниже глаза.
+                val wrapF = (bandW.toPx() / fw).coerceIn(0f, 0.5f)
+                if (topSeen) {
+                    val head = quad(ftl, btl, btr, ftr)
+                    val sx = ((seed / 7) % 331).toFloat()
+                    val sy = ((seed / 11) % 263).toFloat()
+                    val tex = pagesTex
+                    // Листы лежат вдоль обложки: линии картинки - поперёк глубины.
+                    if (tex != null && tex.map(sx, sy, sx + t * PAGE_TEX, sy + fw * PAGE_TEX, ftl, btl, btr, ftr)) {
+                        drawPath(head, tex.brush)
+                    } else {
+                        drawPath(head, Brush.verticalGradient(listOf(Color(0xFFF4EDE0), Color(0xFFD6C8AE)), startY = y0, endY = btl.y))
+                    }
+                    drawPath(head, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.22f)), startY = y0, endY = btl.y))
+                    // Торец корешка - та же трапеция, что весь верх, на ширину корешка.
+                    val cap = quad(ftl, btl, lerpO(btl, btr, wrapF), lerpO(ftl, ftr, wrapF))
+                    drawPath(cap, androidx.compose.ui.graphics.lerp(spine, Color.Black, 0.25f))
+                    binding?.let { drawPath(cap, it.tex.brush) }
+                    drawLine(boardC, btl, btr, strokeWidth = 1.4.dp.toPx())
+                    drawLine(spine, lerpO(ftl, ftr, wrapF) - Offset(0f, 0.6f), Offset(xr, y0 - 0.6f), strokeWidth = 1.3.dp.toPx())
+                    // Закладка торчит из страниц - на глубине, где ты в книге.
+                    if (reading) {
+                        val f = share.coerceIn(0.1f, 0.9f)
+                        val base = lerpO(lerpO(ftl, btl, f), lerpO(ftr, btr, f), 0.74f)
+                        val bw = 4.dp.toPx()
+                        val tip = (base.y - 8.dp.toPx()).coerceAtLeast(1f)
+                        drawPath(Path().apply {
+                            moveTo(base.x - bw / 2, base.y + 1f)
+                            lineTo(base.x - bw / 2, tip + 1.5.dp.toPx())
+                            quadraticTo(base.x - bw / 2, tip, base.x, tip)
+                            quadraticTo(base.x + bw / 2, tip, base.x + bw / 2, tip + 1.5.dp.toPx())
+                            lineTo(base.x + bw / 2, base.y + 1f)
+                            close()
+                        }, Color(0xFFB3362C))
+                    }
+                } else if (reading) {
+                    // Выше глаза верх не виден - закладка торчит над книгой.
+                    val bx = xl + fw * 0.74f
+                    val bw = 4.dp.toPx()
+                    drawRect(Color(0xFFB3362C), topLeft = Offset(bx - bw / 2, (y0 - 7.dp.toPx()).coerceAtLeast(1f)), size = Size(bw, 8.dp.toPx()))
                 }
             }
+            // Корешок, заворачивающий на лицевую сторону: слева от обложки, ткань
+            // или кожа цвета переплёта, скруглён - края в тени.
             Box(
                 Modifier
-                    .offset(y = top)
-                    .width(coverW)
+                    .offset(x = x0, y = yTop)
+                    .width(bandW)
                     .height(coverH)
-                    .clip(RoundedCornerShape(topStart = 1.dp, bottomStart = 1.dp, topEnd = 1.5.dp, bottomEnd = 1.5.dp)),
-            ) {
-                CoverTile(app, book, Modifier.fillMaxSize())
-                // Корешок: полоса цвета переплёта у левого края, скруглённая
-                // тенью, и канавка шарнира - книга в переплёте, а не картинка.
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .width(coverW * SPINE_BAND)
-                        .background(spine)
-                        .background(
+                    .clip(RoundedCornerShape(topStart = 1.5.dp, bottomStart = 1.5.dp))
+                    .drawBehind {
+                        drawRect(spine)
+                        binding?.let { drawRect(it.tex.brush) }
+                        drawRect(
                             Brush.horizontalGradient(
                                 listOf(Color.Black.copy(alpha = 0.40f), Color.White.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.30f)),
                             )
-                        ),
-                )
+                        )
+                        val band = Color(0xFFD9B66A).copy(alpha = 0.45f)
+                        for (k in listOf(0.07f, 0.09f, 0.91f, 0.93f)) {
+                            drawLine(band, Offset(0f, size.height * k), Offset(size.width, size.height * k), strokeWidth = 1.dp.toPx())
+                        }
+                    },
+            )
+            Box(
+                Modifier
+                    .offset(x = x0 + bandW, y = yTop)
+                    .width(coverW)
+                    .height(coverH)
+                    .clip(RoundedCornerShape(topEnd = 1.5.dp, bottomEnd = 1.5.dp)),
+            ) {
+                BookCover(app, book, cover, aspect)
+                // Канавка шарнира у корешка - тенью, картинку не закрывает.
                 Box(
                     Modifier
-                        .offset(x = coverW * SPINE_BAND)
                         .fillMaxHeight()
                         .width(3.dp)
-                        .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.White.copy(alpha = 0.18f), Color.Transparent))),
+                        .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f), Color.Transparent))),
                 )
-                // Лёгкий глянец сверху слева.
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -377,6 +438,32 @@ internal fun BookBody(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Обложка на книге - картинкой целиком: книга уже в её пропорциях. Если
+ * обложка уже или шире, чем бывают книги (обрезана до 0,55-1,0), - вписана,
+ * а поля - она же, размытая и притушенная, как у плиток.
+ */
+@Composable
+private fun BookCover(app: SlushalkaApp, book: Book, bmp: android.graphics.Bitmap?, aspect: Float) {
+    if (bmp == null) {
+        CoverImage(app, book, Modifier.fillMaxSize(), textSize = 12)
+        return
+    }
+    val image = androidx.compose.runtime.remember(bmp) { bmp.asImageBitmap() }
+    val art = bmp.width.toFloat() / bmp.height.coerceAtLeast(1)
+    if (abs(art - aspect) / aspect < 0.03f) {
+        androidx.compose.foundation.Image(image, book.title, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.Image(
+                image, null, Modifier.fillMaxSize().blur(18.dp),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.55f,
+            )
+            androidx.compose.foundation.Image(image, book.title, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
         }
     }
 }
@@ -574,149 +661,182 @@ internal val PaperOnWood: ColorScheme = lightColorScheme(
 
 /**
  * Задняя стенка шкафа - текстурой настоящего дерева (`wood_wall`: вертикальные
- * доски ореха, сучки, стыки, поры; генератор - `tools/wood_textures.py`),
+ * доски ореха, сучки, стыки; картинка владельца, нарезка - `tools/shelf_textures.py`),
  * плиткой. Раньше волокна рисовались линиями и смотрелись обоями (владелец:
  * «дерево должно быть чуть более настоящим, со сколами, изменениями»).
  */
 @Composable
 internal fun Modifier.woodBackground(): Modifier {
-    val img = androidx.compose.ui.graphics.ImageBitmap.imageResource(ru.zf.slushalka.R.drawable.wood_wall)
-    val brush = androidx.compose.runtime.remember(img) {
-        androidx.compose.ui.graphics.ShaderBrush(
-            androidx.compose.ui.graphics.ImageShader(img, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)
-        )
-    }
+    // Доски ореха шириной сантиметров по восемь: картинка чуть мельче своих пикселей.
+    val wall = rememberTexNamed("wood_wall")
+    androidx.compose.runtime.remember(wall) { wall?.tile(0.75f, 0f, 0f) }
     return this.drawBehind {
-        drawRect(brush)
+        if (wall != null) drawRect(wall.brush) else drawRect(Color(0xFF3A2416))
         // Свет сверху, в глубине шкафа темнее.
         drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.Transparent, Color.Black.copy(alpha = 0.22f))))
     }
 }
 
-/**
- * Доска полки в той же проекции, что книги: верх виден сверху ([SHELF_DEPTH]),
- * ниже - передняя кромка и тень на следующий ряд. Текстура - `wood_plank`
- * (волокно вдоль доски); на кромке - сколы и вмятины, у каждой доски свои
- * ([seed]): полка пожившая, а не из магазина.
- */
-@Composable
-internal fun Plank(modifier: Modifier = Modifier, seed: Int = 0) {
-    val img = androidx.compose.ui.graphics.ImageBitmap.imageResource(ru.zf.slushalka.R.drawable.wood_plank)
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val shaders = androidx.compose.runtime.remember(img, density) {
-        val top = with(density) { SHELF_DEPTH.toPx() }
-        // Верх: волокно сжато по вертикали - смотрим под углом.
-        val topShader = androidx.compose.ui.graphics.ImageShader(img, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)
-            .also { it.setLocalMatrix(android.graphics.Matrix().apply { setScale(1f, 0.45f); postTranslate(seed % 512f, 0f) }) }
-        // Кромка: та же доска, другой кусок волокна.
-        val frontShader = androidx.compose.ui.graphics.ImageShader(img, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)
-            .also { it.setLocalMatrix(android.graphics.Matrix().apply { setScale(1f, 0.8f); postTranslate(-(seed % 700f), top - 40f) }) }
-        androidx.compose.ui.graphics.ShaderBrush(topShader) to androidx.compose.ui.graphics.ShaderBrush(frontShader)
-    }
-    Canvas(modifier.fillMaxWidth().height(PLANK_H)) {
-        val top = SHELF_DEPTH.toPx()
-        val front = PLANK_FRONT.toPx()
-        drawRect(shaders.first, size = Size(size.width, top))
-        // У стенки - сумрак, к переднему краю светлее.
-        drawRect(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.12f), Color.Transparent), startY = 0f, endY = top),
-            size = Size(size.width, top),
-        )
-        drawRect(shaders.second, topLeft = Offset(0f, top), size = Size(size.width, front))
-        drawRect(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.45f)), startY = top, endY = top + front),
-            topLeft = Offset(0f, top),
-            size = Size(size.width, front),
-        )
-        // Ребро кромки - блик, местами стёртый.
-        drawLine(Color(0xFFE8B983).copy(alpha = 0.7f), Offset(0f, top), Offset(size.width, top), strokeWidth = 1.4f)
-        // Сколы и вмятины - постоянные для этой доски.
-        var s = (seed and 0x7fffffff) or 1
-        fun next(): Int {
-            s = (s * 1103515245 + 12345) and 0x7fffffff
-            return s
-        }
-        var x = (next() % 90).toFloat()
-        while (x < size.width) {
-            val kind = next() % 5
-            val cw = (3 + next() % 9).dp.toPx() * 0.6f
-            val ch = (2 + next() % 4).dp.toPx() * 0.6f
-            when (kind) {
-                // Скол ребра: светлое свежее дерево, неровный треугольник.
-                0, 1 -> {
-                    val chip = Path().apply {
-                        moveTo(x, top - 0.5f)
-                        lineTo(x + cw, top - 0.5f)
-                        lineTo(x + cw * (0.4f + (next() % 30) / 100f), top + ch)
-                        close()
-                    }
-                    drawPath(chip, Color(0xFFCFA06C).copy(alpha = 0.9f))
-                    drawLine(Color.Black.copy(alpha = 0.35f), Offset(x + cw * 0.5f, top + ch), Offset(x + cw, top), strokeWidth = 0.8f)
-                }
-                // Вмятина на кромке.
-                2 -> drawOval(Color.Black.copy(alpha = 0.28f), topLeft = Offset(x, top + front * (0.3f + (next() % 40) / 100f)), size = Size(cw, ch * 0.7f))
-                // Скол нижнего ребра кромки.
-                3 -> {
-                    val chip = Path().apply {
-                        moveTo(x, top + front)
-                        lineTo(x + cw, top + front)
-                        lineTo(x + cw * 0.5f, top + front - ch)
-                        close()
-                    }
-                    drawPath(chip, Color(0xFFB98A58).copy(alpha = 0.8f))
-                }
-                // Потёртость на верху доски у края.
-                else -> drawOval(Color.White.copy(alpha = 0.06f), topLeft = Offset(x, top - ch * 2.2f), size = Size(cw * 3f, ch * 1.6f))
-            }
-            x += (50 + next() % 160).dp.toPx() * 0.5f
-        }
-        // Тень кромки вниз.
-        drawRect(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent), startY = top + front, endY = size.height),
-            topLeft = Offset(0f, top + front),
-            size = Size(size.width, size.height - top - front),
-        )
-    }
-}
-
-/** Глубина верха доски на экране: угол меньше - и доска видна уже. */
-private val SHELF_DEPTH = 16.dp
+/** Глубина доски, отступ книг от края и высота кромки - в пикселях глубины камеры. */
+private val SHELF_D = 96.dp
+private val RECESS_D = 22.dp
 private val PLANK_FRONT = 13.dp
-private val PLANK_H = 40.dp
+
+/** Место под доской: кромка, днище (если полка выше глаза) и тень. */
+private val SHELF_SPACE = 30.dp
 
 /**
- * Насколько книга отступает от переднего края: стоит в глубине полки, перед
- * ней видна доска (владелец: «книги утоплены в полку, как в реальности»).
- */
-private val RECESS = 5.dp
-
-/**
- * Ряд книг на полке. Книги стоят основанием на верху доски, отступив от
- * переднего края на [RECESS]; их толщина уходит вглубь вверх-вправо - туда
- * же, куда уходит верх доски, одна проекция на всё. [foot] - сколько под
- * низом книги в её клетке (тень). [seed] - у каждой полки свои сколы. Над
- * доской темнеет задняя стенка.
+ * Ряд книг на полке - в перспективе камеры полки ([ShelfCam]). Книги стоят
+ * низом на верхе доски, на глубине [RECESS_D]: кромка доски ниже их тем
+ * больше, чем ниже полка относительно глаза. Ниже глаза видно верх доски -
+ * тем глубже, чем дальше от глаза; выше глаза верх скрыт, видно днище, а
+ * кромка закрывает низ книг (поэтому кромка рисуется поверх ряда). [foot] -
+ * сколько под низом книги в её клетке. [seed] - доска (из четырёх дубовых)
+ * и сколы у каждой полки свои.
  */
 @Composable
 internal fun WoodRow(foot: Dp, modifier: Modifier = Modifier, seed: Int = 0, content: @Composable () -> Unit) {
-    // Верх доски выше низа книг на (глубина - отступ); низ доски ниже низа клетки на столько:
-    val below = PLANK_H - (SHELF_DEPTH - RECESS) - foot
-    Box(
-        modifier
-            .fillMaxWidth()
-            .padding(bottom = below.coerceAtLeast(0.dp) + 2.dp)
-            .drawBehind {
-                val shelfTop = size.height - foot.toPx() - (SHELF_DEPTH - RECESS).toPx()
-                drawRect(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)), startY = shelfTop - 70.dp.toPx(), endY = shelfTop),
-                    topLeft = Offset(0f, shelfTop - 70.dp.toPx()),
-                    size = Size(size.width, 70.dp.toPx()),
-                )
-            },
-    ) {
-        Plank(Modifier.align(Alignment.BottomStart).offset(y = below), seed = seed)
-        content()
+    val cam = rememberShelfCam()
+    val board = rememberTex("wood_plank", seed)
+    val edge = rememberTex("wood_plank", seed)
+    val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+    Column(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { origin.value = it.positionInWindow() }) {
+            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, front = false) }
+            content()
+            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, front = true) }
+        }
+        Spacer(Modifier.height(SHELF_SPACE))
     }
+}
+
+/**
+ * Доска в перспективе. [front] = false - то, что позади книг (верх доски,
+ * сумрак стенки); true - кромка, днище и тень: они перед книгами. Верх и
+ * днище - дубовая доска, натянутая в перспективе: волокно сходится к точке
+ * схода, как у настоящей.
+ */
+private fun DrawScope.shelf(
+    cam: ShelfCam,
+    o: Offset,
+    foot: Dp,
+    board: PerspTex?,
+    edge: PerspTex?,
+    seed: Int,
+    front: Boolean,
+) {
+    val vy = cam.vp.y
+    val z0 = cam.z0
+    val rec = RECESS_D.toPx()
+    val depth = SHELF_D.toPx()
+    val s = z0 / (z0 + depth)
+    // Низ книг (на глубине rec) - в координатах окна.
+    val ybW = o.y + size.height - foot.toPx()
+    // Переднее ребро верха доски (глубина 0) и дальнее (у стенки).
+    val yF = vy + (ybW - vy) * (z0 + rec) / z0
+    val yBack = vy + (yF - vy) * s
+    val face = PLANK_FRONT.toPx()
+    val yFb = yF + face
+    val yUnder = vy + (yFb - vy) * s
+    val w = size.width
+    fun l(y: Float) = y - o.y
+    // Дальняя точка для точки переднего ребра (локальный x).
+    fun bx(x: Float) = cam.vp.x + (o.x + x - cam.vp.x) * s - o.x
+    val ox = (abs(seed) % 700).toFloat()
+    // Плоскость доски (верх или днище) от переднего ребра yFront до дальнего
+    // yFar. Доска шириной ряда: её боковые края уходят в точку схода, как у
+    // настоящей полки (торцы не видны - оба края дальше от середины, чем глаз).
+    fun plane(yFront: Float, yFar: Float) {
+        val left = 0f
+        val right = w
+        val fl = Offset(left, l(yFront))
+        val fr = Offset(right, l(yFront))
+        val bl = Offset(bx(left), l(yFar))
+        val br = Offset(bx(right), l(yFar))
+        val path = quad(bl, br, fr, fl)
+        if (board != null && board.map(ox, 0f, ox + (right - left), depth, bl, br, fr, fl)) {
+            drawPath(path, board.brush)
+        } else {
+            drawPath(path, Color(0xFF7A5232))
+        }
+    }
+    if (!front) {
+        // Задняя стенка темнеет к полке.
+        val wallTo = l(minOf(yBack, yF))
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)), startY = wallTo - 70.dp.toPx(), endY = wallTo),
+            topLeft = Offset(0f, wallTo - 70.dp.toPx()),
+            size = Size(w, 70.dp.toPx()),
+        )
+        if (yF > vy + 0.5f) {
+            // Ниже глаза: верх доски; у стенки - в тени.
+            plane(yF, yBack)
+            val t0 = l(yBack)
+            val hh = (yF - yBack).coerceAtLeast(0.5f)
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.12f), Color.Transparent), startY = t0, endY = t0 + hh),
+                topLeft = Offset(0f, t0),
+                size = Size(w, hh),
+            )
+        }
+        return
+    }
+    val f0 = l(yF)
+    // Кромка - та же доска; текстура привязана к кромке и не плывёт при прокрутке.
+    translate(0f, f0) {
+        if (edge != null) {
+            edge.tile(1f, -ox, -(abs(seed) % 300).toFloat() - 140f)
+            drawRect(edge.brush, size = Size(w, face))
+        } else {
+            drawRect(Color(0xFF6A4528), size = Size(w, face))
+        }
+        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.42f)), startY = 0f, endY = face), size = Size(w, face))
+        drawLine(Color(0xFFE8B983).copy(alpha = 0.55f), Offset(0f, 0f), Offset(w, 0f), strokeWidth = 1.4f)
+        // Сколы и вмятины - постоянные для этой доски.
+        var r = (seed and 0x7fffffff) or 1
+        fun next(): Int {
+            r = (r * 1103515245 + 12345) and 0x7fffffff
+            return r
+        }
+        var x = (next() % 90).toFloat()
+        while (x < w) {
+            val kind = next() % 5
+            val cw = (3 + next() % 9).dp.toPx() * 0.6f
+            val chh = (2 + next() % 4).dp.toPx() * 0.6f
+            when (kind) {
+                0, 1 -> {
+                    drawPath(Path().apply {
+                        moveTo(x, -0.5f); lineTo(x + cw, -0.5f); lineTo(x + cw * (0.4f + (next() % 30) / 100f), chh); close()
+                    }, Color(0xFFCFA06C).copy(alpha = 0.75f))
+                    drawLine(Color.Black.copy(alpha = 0.35f), Offset(x + cw * 0.5f, chh), Offset(x + cw, 0f), strokeWidth = 0.8f)
+                }
+                2 -> drawOval(Color.Black.copy(alpha = 0.25f), topLeft = Offset(x, face * (0.3f + (next() % 40) / 100f)), size = Size(cw, chh * 0.7f))
+                3 -> drawPath(Path().apply {
+                    moveTo(x, face); lineTo(x + cw, face); lineTo(x + cw * 0.5f, face - chh); close()
+                }, Color(0xFFB98A58).copy(alpha = 0.7f))
+                else -> Unit
+            }
+            x += (50 + next() % 160).dp.toPx() * 0.5f
+        }
+    }
+    var shadowFrom = l(yFb)
+    if (yFb < vy - 0.5f) {
+        // Выше глаза: днище доски уходит вглубь вниз.
+        plane(yFb, yUnder)
+        val u0 = l(yFb)
+        val uh = (yUnder - yFb).coerceAtLeast(0.5f)
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.40f), Color.Black.copy(alpha = 0.72f)), startY = u0, endY = u0 + uh),
+            topLeft = Offset(0f, u0),
+            size = Size(w, uh),
+        )
+        shadowFrom = u0 + uh
+    }
+    drawRect(
+        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = shadowFrom, endY = shadowFrom + 10.dp.toPx()),
+        topLeft = Offset(0f, shadowFrom),
+        size = Size(w, 10.dp.toPx()),
+    )
 }
 
 /** Лист бумаги на дереве - под «Читаю». */
@@ -849,11 +969,10 @@ private fun <T> remember(a: Any?, b: Any?, calc: () -> T): T = androidx.compose.
 internal val SPINE_H = 178.dp
 
 /** Место над корешком под торчащую закладку. */
-private val SPINE_TOP = 13.dp
+private val SPINE_TOP = 26.dp
 
-/** Глубина книги корешком: столько вправо и вверх уходит её верх. */
-private val SPINE_DX = 10.dp
-private val SPINE_DY = 4.dp
+/** Глубина книги, стоящей корешком, - доля высоты корешка (книга ~2/3 высоты в ширину). */
+private const val SPINE_DEPTH = 0.36f
 
 /** Место под корешком: тень на доске. */
 internal val SPINE_FOOT = 6.dp
@@ -945,42 +1064,38 @@ internal fun SpineBook(
     val dark = base.luminance() < 0.42f
     val ink = if (dark) Color(0xFFF3E9D6) else Color(0xFF231A12)
     val reading = progress.started && !progress.done && marksOn(app)
+    val cam = rememberShelfCam()
+    val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+    val binding = rememberBinding(book)
+    val pagesTex = rememberTex("book_pages", abs(book.id.hashCode()) / 3)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val gold = androidx.compose.runtime.remember(book.id) {
+        val g = abs(book.id.hashCode() / 11)
+        if (g % 10 < 7) ShelfTex.pick(ctx, "gold", g) to ShelfTex.pick(ctx, "gold", g / 10 + 4) else null
+    }
     Box(
         modifier
             .width(w)
             .height(SPINE_CELL_H)
+            .onGloballyPositioned { origin.value = it.positionInWindow() }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = shownTitle(book.title) },
     ) {
         Canvas(Modifier.fillMaxSize()) {
+            val o = origin.value
             val bottom = size.height - SPINE_FOOT.toPx()
             val top = bottom - h.toPx()
             val sw = size.width
-            // Книга уходит вглубь вверх-вправо - в той же проекции, что доска:
-            // сверху видны страницы, справа - крышка (её закрывает соседняя книга,
-            // видна только над низкой соседкой).
-            val dx = SPINE_DX.toPx()
-            val dy = SPINE_DY.toPx()
-            val cover = androidx.compose.ui.graphics.lerp(base, Color.Black, 0.25f)
-            val sideFace = Path().apply {
-                moveTo(sw, top)
-                lineTo(sw + dx, top - dy)
-                lineTo(sw + dx, bottom - dy)
-                lineTo(sw, bottom)
-                close()
-            }
-            drawPath(sideFace, cover)
-            // Тень на доске под книгой и вглубь.
-            val shade = Path().apply {
-                moveTo(0f, bottom)
-                lineTo(dx, bottom - dy)
-                lineTo(sw + dx + 2.dp.toPx(), bottom - dy)
-                lineTo(sw + 2.dp.toPx(), bottom + 1.5.dp.toPx())
-                close()
-            }
-            drawPath(shade, Color.Black.copy(alpha = 0.35f))
-            // Сам корешок.
-            drawRect(base, topLeft = Offset(0f, top), size = Size(sw, h.toPx()))
+            val hp = h.toPx()
+            // Тень на доске под книгой.
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = bottom, endY = size.height),
+                topLeft = Offset(-1f, bottom),
+                size = Size(sw + 2f, size.height - bottom),
+            )
+            // Сам корешок: цвет переплёта, поверх - ткань или кожа рельефом.
+            drawRect(base, topLeft = Offset(0f, top), size = Size(sw, hp))
+            binding?.let { drawRect(it.tex.brush, topLeft = Offset(0f, top), size = Size(sw, hp)) }
             // Объём: корешок скруглён - края в тени, блик левее середины.
             drawRect(
                 Brush.horizontalGradient(
@@ -992,54 +1107,83 @@ internal fun SpineBook(
                     1f to Color.Black.copy(alpha = 0.45f),
                 ),
                 topLeft = Offset(0f, top),
-                size = Size(sw, h.toPx()),
+                size = Size(sw, hp),
             )
-            // Полосы тиснения сверху и снизу.
+            // Тиснение: двойные линии у краёв и золотые узоры под ними (у семи
+            // книг из десяти; картинки - `gold_*`, вырезанные с синего льна и
+            // чёрной кожи). На светлом корешке линии тёмные, узор - всё равно золото.
             val band = if (dark) Color(0xFFD9B66A).copy(alpha = 0.7f) else Color(0xFF4A3520).copy(alpha = 0.5f)
-            val hp = h.toPx()
-            listOf(top + hp * 0.06f, top + hp * 0.08f, bottom - hp * 0.08f, bottom - hp * 0.06f).forEach { y ->
+            listOf(top + hp * 0.035f, top + hp * 0.05f, bottom - hp * 0.05f, bottom - hp * 0.035f).forEach { y ->
                 drawLine(band, Offset(2f, y), Offset(sw - 2f, y), strokeWidth = 1.1.dp.toPx())
             }
-            // Верх книги: страницы между крышками.
-            val headFace = Path().apply {
-                moveTo(0f, top)
-                lineTo(dx, top - dy)
-                lineTo(sw + dx, top - dy)
-                lineTo(sw, top)
-                close()
+            fun ornament(img: androidx.compose.ui.graphics.ImageBitmap?, cy: Float) {
+                img ?: return
+                val ow = sw * 0.84f
+                val oh = ow * img.height / img.width
+                drawImage(
+                    img,
+                    srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                    srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height),
+                    dstOffset = androidx.compose.ui.unit.IntOffset(((sw - ow) / 2).toInt(), (cy - oh / 2).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(ow.toInt().coerceAtLeast(1), oh.toInt().coerceAtLeast(1)),
+                    alpha = if (dark) 0.95f else 0.8f,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                )
             }
-            drawPath(headFace, Brush.verticalGradient(listOf(Color(0xFFEFE6D4), Color(0xFFCDBEA2)), startY = top, endY = top - dy))
-            val step = 1.3.dp.toPx()
-            val lines = (dy / step).toInt()
-            var rs = abs(book.id.hashCode()) or 1
-            fun rnd(): Float {
-                rs = (rs * 1103515245 + 12345) and 0x7fffffff
-                return (rs % 1000) / 1000f
+            gold?.let { (a, b) ->
+                ornament(a, top + hp * 0.078f)
+                ornament(b, bottom - hp * 0.078f)
             }
-            for (i in 1 until lines) {
-                val f = ((i + (rnd() - 0.5f) * 0.7f) / lines).coerceIn(0.05f, 0.95f)
-                drawLine(Color.Black.copy(alpha = 0.03f + rnd() * 0.07f), Offset(dx * f + 1.5f + rnd() * 2f, top - dy * f), Offset(sw + dx * f - 1.5f - rnd() * 2f, top - dy * f), strokeWidth = 0.6f)
+            // Верх книги - в перспективе камеры полки: ниже глаза он виден,
+            // уходит в точку схода (левее глаза - вправо, правее - влево).
+            val depth = hp * SPINE_DEPTH
+            fun back(p: Offset): Offset {
+                val b = cam.back(p + o, depth) - o
+                return if (b.y < 1f) Offset(b.x, 1f) else b
             }
-            // Крышки по краям верха - цветом переплёта.
-            drawLine(cover, Offset(0f, top), Offset(dx, top - dy), strokeWidth = 1.6.dp.toPx())
-            drawLine(cover, Offset(sw, top), Offset(sw + dx, top - dy), strokeWidth = 1.6.dp.toPx())
-            drawLine(Color.Black.copy(alpha = 0.3f), Offset(0f, top), Offset(sw, top), strokeWidth = 1f)
-            // Закладка торчит из страниц сверху - книга начата.
-            if (reading) {
-                val f = 0.5f
-                val bx = sw * 0.55f + dx * f
-                val by = top - dy * f
-                val bw = 4.dp.toPx()
-                val tip = (by - 8.dp.toPx()).coerceAtLeast(1f)
-                val tab = Path().apply {
-                    moveTo(bx - bw / 2, by + 1f)
-                    lineTo(bx - bw / 2, tip + 1.5.dp.toPx())
-                    quadraticTo(bx - bw / 2, tip, bx, tip)
-                    quadraticTo(bx + bw / 2, tip, bx + bw / 2, tip + 1.5.dp.toPx())
-                    lineTo(bx + bw / 2, by + 1f)
-                    close()
+            val ftl = Offset(0f, top)
+            val ftr = Offset(sw, top)
+            val btl = back(ftl)
+            val btr = back(ftr)
+            val cover = androidx.compose.ui.graphics.lerp(base, Color.Black, 0.25f)
+            if (btl.y < top - 0.5f) {
+                val face = quad(ftl, btl, btr, ftr)
+                val seed = abs(book.id.hashCode())
+                val sx = (seed % 311).toFloat()
+                val sy = ((seed / 311) % 257).toFloat()
+                val tex = pagesTex
+                // Книга стоит корешком к нам: листы идут от корешка вглубь -
+                // линии картинки ложатся вдоль глубины.
+                if (tex != null && tex.map(sx, sy, sx + sw * 1.1f, sy + depth * 1.1f, ftl, ftr, btr, btl)) {
+                    drawPath(face, tex.brush)
+                } else {
+                    drawPath(face, Brush.verticalGradient(listOf(Color(0xFFEFE6D4), Color(0xFFCDBEA2)), startY = top, endY = btl.y))
                 }
-                drawPath(tab, Color(0xFFB3362C))
+                drawPath(face, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.26f)), startY = top, endY = btl.y))
+                // Торец корешка спереди и крышки по бокам - цветом переплёта.
+                val capF = (2.dp.toPx() / (top - btl.y).coerceAtLeast(1f)).coerceIn(0.04f, 0.2f)
+                val capQ = quad(ftl, ftr, lerpO(ftr, btr, capF), lerpO(ftl, btl, capF))
+                drawPath(capQ, cover)
+                binding?.let { drawPath(capQ, it.tex.brush) }
+                drawLine(cover, ftl, btl, strokeWidth = 1.6.dp.toPx())
+                drawLine(cover, ftr, btr, strokeWidth = 1.6.dp.toPx())
+                drawLine(Color.Black.copy(alpha = 0.3f), ftl, ftr, strokeWidth = 1f)
+                if (reading) {
+                    val baseP = lerpO(lerpO(ftl, btl, 0.5f), lerpO(ftr, btr, 0.5f), 0.55f)
+                    val bw = 4.dp.toPx()
+                    val tip = (baseP.y - 8.dp.toPx()).coerceAtLeast(1f)
+                    drawPath(Path().apply {
+                        moveTo(baseP.x - bw / 2, baseP.y + 1f)
+                        lineTo(baseP.x - bw / 2, tip + 1.5.dp.toPx())
+                        quadraticTo(baseP.x - bw / 2, tip, baseP.x, tip)
+                        quadraticTo(baseP.x + bw / 2, tip, baseP.x + bw / 2, tip + 1.5.dp.toPx())
+                        lineTo(baseP.x + bw / 2, baseP.y + 1f)
+                        close()
+                    }, Color(0xFFB3362C))
+                }
+            } else if (reading) {
+                val bw = 4.dp.toPx()
+                drawRect(Color(0xFFB3362C), topLeft = Offset(sw * 0.55f - bw / 2, (top - 7.dp.toPx()).coerceAtLeast(1f)), size = Size(bw, 8.dp.toPx()))
             }
         }
         // Название и фамилия - снизу вверх, двумя строками (29.11.2026: «помельче

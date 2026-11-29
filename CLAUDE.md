@@ -286,7 +286,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `pagesGuess`, ленточка на месте чтения, наклон), деревянные полки
     `Prefs.shelfWood` и корешками `Prefs.shelfSpines` (`SpineBook`,
     `SpineGrid`; на доске книга стоит — `WoodRow`, `RECESS`, `onShelf`;
-    дерево — текстуры `wood_wall`/`wood_plank` из `tools/wood_textures.py`;
+    камера полки `ShelfCam` — одна точка схода; текстуры владельца —
+    `ShelfTex.kt` (`ShelfTex`, `PerspTex`, `rememberBinding`, `rememberCover`),
+    нарезка `tools/shelf_textures.py`;
     вещи между книгами — `ShelfDecor.kt`, картинки `decor_<вещь>_<n>`) —
     `ShelfBooks.kt`), **карточка книги**
     (`BookCard.kt`, с 16.11.2026: тап по книге на полке, «О книге» в меню
