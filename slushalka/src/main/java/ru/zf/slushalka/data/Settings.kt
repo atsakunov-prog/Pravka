@@ -235,6 +235,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val shelfSpines: Boolean = false,
         /** Закладки на книгах полки - торчат сверху у начатых; выключаются в «⋮». */
         val shelfMarks: Boolean = true,
+        /** Люстра над деревянными полками (30.11.2026); выключается в «⋮». */
+        val shelfLamp: Boolean = true,
         /**
          * Имя этого устройства в синхронизации мест: у каждого устройства свой
          * файл мест. Пусто - модель телефона.
@@ -376,6 +378,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 shelfWood = p[KEY_SHELF_WOOD] ?: false,
                 shelfSpines = p[KEY_SHELF_SPINES] ?: false,
                 shelfMarks = p[KEY_SHELF_MARKS] ?: true,
+                shelfLamp = p[KEY_SHELF_LAMP] ?: true,
                 deviceName = p[KEY_DEVICE_NAME] ?: "",
                 parentPin = p[KEY_PARENT_PIN] ?: "",
             )
@@ -630,6 +633,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setShelfWood(on: Boolean) = edit { it[KEY_SHELF_WOOD] = on }
     suspend fun setShelfSpines(on: Boolean) = edit { it[KEY_SHELF_SPINES] = on }
     suspend fun setShelfMarks(on: Boolean) = edit { it[KEY_SHELF_MARKS] = on }
+    suspend fun setShelfLamp(on: Boolean) = edit { it[KEY_SHELF_LAMP] = on }
     suspend fun setDeviceName(v: String) = edit { it[KEY_DEVICE_NAME] = v.trim() }
     suspend fun setParentPin(v: String) = edit { it[KEY_PARENT_PIN] = v.trim() }
 
@@ -1174,6 +1178,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         private val KEY_SHELF_WOOD = booleanPreferencesKey("shelf_wood")
         private val KEY_SHELF_SPINES = booleanPreferencesKey("shelf_spines")
         private val KEY_SHELF_MARKS = booleanPreferencesKey("shelf_marks")
+        private val KEY_SHELF_LAMP = booleanPreferencesKey("shelf_lamp")
         private val KEY_DEVICE_NAME = stringPreferencesKey("device_name")
         private val KEY_PARENT_PIN = stringPreferencesKey("parent_pin")
         private val KEY_PRESET_MARK = stringPreferencesKey("preset_mark")

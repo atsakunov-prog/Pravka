@@ -34,6 +34,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.setValue
@@ -1007,39 +1008,16 @@ internal fun Modifier.woodBackground(lamp: Boolean = false): Modifier {
 }
 
 /** Где у люстры огни - от верха списка: туда ставится центр света. */
-private val LAMP_BULBS = 56.dp
-
-/**
- * Цепь люстры - латунные звенья: кольцо лицом к нам, следующее - ребром.
- * Рисуется кодом, чтобы тянуться на любую высоту без шва.
- */
-internal fun DrawScope.chainLinks(cx: Float, top: Float, bottom: Float) {
-    val lw = 5.dp.toPx()
-    val lh = 8.dp.toPx()
-    val step = lh * 0.78f
-    val brass = Brush.horizontalGradient(
-        listOf(Color(0xFF6E4F1A), Color(0xFFE2BC6A), Color(0xFFB8892F), Color(0xFF5A3F12)),
-        startX = cx - lw / 2, endX = cx + lw / 2,
-    )
-    var y = top - step
-    var face = true
-    while (y < bottom) {
-        if (face) {
-            drawOval(brass, topLeft = Offset(cx - lw / 2, y), size = Size(lw, lh), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx()))
-        } else {
-            drawRoundRect(brass, topLeft = Offset(cx - 0.9.dp.toPx(), y), size = Size(1.8.dp.toPx(), lh), cornerRadius = CornerRadius(0.9.dp.toPx()))
-        }
-        face = !face
-        y += step
-    }
-}
+private val LAMP_BULBS = 24.dp
 
 /**
  * Люстра над шкафом (30.11.2026, владелец: «развесистую люстру наверху по
  * центру, чтобы свисала и оттуда освещала, как в библиотеке»; потом -
  * «повесить выше, к самому верху экрана, и висеть над всем, что
- * прокручивается»). Висит сразу под карнизом и не уезжает: полки едут под
- * ней; цепь идёт выше, сквозь карниз ([woodCrown] с chain). Картинка -
+ * прокручивается»; потом - «сильно урезать цепь, начинаться прямо наверху,
+ * чуть залезая за строку "Слушалки"»). Висит сразу под карнизом и не уезжает:
+ * полки едут под ней; цепь у картинки срезана почти целиком ([lampTop]),
+ * верх уходит под строку на [LAMP_TUCK]. Выключается в «⋮». Картинка -
  * `lamp_candles` (люстра со свечами - огни мерцают), если её нет -
  * `lamp_chandelier`. Вокруг огней - тёплое свечение; общий свет - [lampOver].
  * Касаний не ловит: книги под ней нажимаются.
@@ -1062,14 +1040,15 @@ internal fun Chandelier(modifier: Modifier = Modifier) {
             }
         }
     }
+    val cut = androidx.compose.runtime.remember(img) { lampTop(img) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val cw = (maxWidth * 0.36f).coerceIn(150.dp, 280.dp)
-        val ch = cw * (img.height.toFloat() / img.width)
-        Canvas(Modifier.align(Alignment.TopCenter).width(cw).height(ch)) {
+        val ch = cw * ((img.height - cut).toFloat() / img.width)
+        Canvas(Modifier.align(Alignment.TopCenter).offset(y = -LAMP_TUCK).width(cw).height(ch)) {
             val w = size.width
             val h = size.height
             val k = flicker.floatValue
-            val c = Offset(w / 2, h * 0.45f)
+            val c = Offset(w / 2, h * 0.30f)
             drawCircle(
                 Brush.radialGradient(
                     0f to Color(0xFFFFD9A0).copy(alpha = 0.50f * k),
@@ -1083,8 +1062,8 @@ internal fun Chandelier(modifier: Modifier = Modifier) {
             )
             drawImage(
                 img,
-                srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
-                srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height),
+                srcOffset = androidx.compose.ui.unit.IntOffset(0, cut),
+                srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height - cut),
                 dstOffset = androidx.compose.ui.unit.IntOffset.Zero,
                 dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
@@ -1093,13 +1072,37 @@ internal fun Chandelier(modifier: Modifier = Modifier) {
     }
 }
 
+/** На сколько верх люстры уходит под строку «Слушалка». */
+private val LAMP_TUCK = 7.dp
+
+/**
+ * Где у картинки люстры кончается цепь: первая строка, где что-то есть в
+ * стороне от середины (верхние рожки и огни), минус шестнадцатая ширины:
+ * кольцо с огрызком цепи остаётся и уходит под строку, огни - ниже неё.
+ */
+private fun lampTop(img: androidx.compose.ui.graphics.ImageBitmap): Int {
+    val bmp = img.asAndroidBitmap()
+    val w = bmp.width
+    val row = IntArray(w)
+    val mid = w / 2
+    val side = w / 16
+    for (y in 0 until bmp.height) {
+        bmp.getPixels(row, 0, w, 0, y, w, 1)
+        for (x in 0 until w) {
+            if (x in (mid - side)..(mid + side)) continue
+            if ((row[x] ushr 24) > 80) return (y - bmp.width / 16).coerceAtLeast(0)
+        }
+    }
+    return 0
+}
+
 /**
  * Верх шкафа над полками - вместо чёрной панели (30.11.2026, владелец: «верх,
  * где написано "Слушалка", чёрный - выглядит не очень»): карниз из той же
  * стенки ореха, темнее, снизу - дубовая кромка и тень на полки.
  */
 @Composable
-internal fun Modifier.woodCrown(chain: Boolean = false): Modifier {
+internal fun Modifier.woodCrown(): Modifier {
     val wall = rememberTexNamed("wood_wall")
     val edge = rememberTex("wood_plank", 7)
     return this.drawBehind {
@@ -1125,8 +1128,6 @@ internal fun Modifier.woodCrown(chain: Boolean = false): Modifier {
             size = Size(size.width, k),
         )
         drawLine(Color(0xFFE8B983).copy(alpha = 0.5f), Offset(0f, y0), Offset(size.width, y0), strokeWidth = 1.2f)
-        // Цепь люстры - от самого верха экрана сквозь карниз (за названием и кнопками).
-        if (chain) chainLinks(size.width / 2, 0f, size.height)
         drawRect(
             Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = size.height, endY = size.height + 14.dp.toPx()),
             topLeft = Offset(0f, size.height),

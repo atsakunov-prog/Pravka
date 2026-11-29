@@ -480,8 +480,6 @@ fun LibraryScreen(
 
     // На деревянных полках верх - карниз шкафа, а не чёрная панель (30.11.2026).
     val barMod = if (wood) Modifier.woodCrown() else Modifier
-    // На главной через карниз идёт цепь люстры - от самого верха экрана.
-    val homeBarMod = if (wood) Modifier.woodCrown(chain = true) else Modifier
     val barColors = if (wood) {
         androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
@@ -544,7 +542,7 @@ fun LibraryScreen(
                     },
                 )
                 else -> TopAppBar(
-                    modifier = homeBarMod,
+                    modifier = barMod,
                     colors = barColors,
                     title = { Text("Слушалка") },
                     actions = {
@@ -586,6 +584,14 @@ fun LibraryScreen(
                                     onClick = {
                                         menu = false
                                         scope.launch { app.settings.setShelfMarks(!prefs.shelfMarks) }
+                                    },
+                                )
+                                if (wood) androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (prefs.shelfLamp) "Без люстры" else "Люстра над полками") },
+                                    leadingIcon = { Icon(Glyphs.AutoAwesome, contentDescription = null) },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { app.settings.setShelfLamp(!prefs.shelfLamp) }
                                     },
                                 )
                                 if (!eink && !listView && !prefs.shelfSpines) androidx.compose.material3.DropdownMenuItem(
@@ -745,7 +751,7 @@ fun LibraryScreen(
                         androidx.compose.material3.LocalContentColor provides if (wood) WoodScheme.onSurface else MaterialTheme.colorScheme.onSurface,
                     ) {
                     LazyColumn(
-                        Modifier.fillMaxSize().then(if (wood) Modifier.woodBackground(lamp = true) else Modifier),
+                        Modifier.fillMaxSize().then(if (wood) Modifier.woodBackground(lamp = prefs.shelfLamp) else Modifier),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
                         item(key = "updates") { Box(Modifier.padding(horizontal = 16.dp)) { UpdateBlock(app, update, transfer) } }
@@ -860,7 +866,7 @@ fun LibraryScreen(
                     // Люстра висит над шкафом и не уезжает: полки прокручиваются под
                     // ней (30.11.2026, владелец: «повесить выше, к самому верху экрана,
                     // и висеть над всем, что прокручивается»).
-                    if (wood) Chandelier(Modifier.align(Alignment.TopCenter))
+                    if (wood && prefs.shelfLamp) Chandelier(Modifier.align(Alignment.TopCenter))
                     }
                 }
             }
