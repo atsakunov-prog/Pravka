@@ -284,7 +284,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     мини-плеер — `MiniPlayer.kt`, внизу полки и карточки; вечер 29.11 —
     «Читаю» списком `NowList`, книги объёмом `BookBody` (срез страниц по
     `pagesGuess`, ленточка на месте чтения, наклон), деревянные полки
-    `Prefs.shelfWood` — `ShelfBooks.kt`), **карточка книги**
+    `Prefs.shelfWood` и корешками `Prefs.shelfSpines` (`SpineBook`,
+    `SpineGrid`; на доске книга стоит — `WoodRow`/`STAND_IN`, `onShelf`) —
+    `ShelfBooks.kt`), **карточка книги**
     (`BookCard.kt`, с 16.11.2026: тап по книге на полке, «О книге» в меню
     читалки — `cardRequest` в `MainActivity`; «Читать» — `readBook`, читалкой
     и у книги со звуком, «назад» — на полку, `readerBack`; «Слушать» —

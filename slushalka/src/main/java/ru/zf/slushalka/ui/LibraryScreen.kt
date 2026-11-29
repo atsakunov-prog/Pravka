@@ -406,9 +406,20 @@ fun LibraryScreen(
 
     // ---------------------------------------------------------- клетка
     // Деревянные полки (29.11.2026): только плитками и не на электронной бумаге.
-    val wood = prefs.shelfWood && !eink && !listView
+    val spines = prefs.shelfSpines && !eink && !listView
+    val wood = (prefs.shelfWood || spines) && !eink && !listView
     val cellView: @Composable (ShelfCell, Modifier) -> Unit = { cell, mod ->
         when {
+            spines && cell is ShelfCell.One -> {
+                val e = entry(cell.book)
+                SpineBook(
+                    app, cell.book, pr(cell.book), pagesFor(cell.book), has(cell.book).audio,
+                    onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
+                )
+            }
+            spines && cell is ShelfCell.Stack -> SpineSet(
+                app, cell.books, ::pr, ::pagesFor, { has(it).audio }, onOpen = { push("ser:" + cell.name) }, modifier = mod,
+            )
             wood && cell is ShelfCell.One -> {
                 val e = entry(cell.book)
                 WoodBook(
@@ -531,6 +542,14 @@ fun LibraryScreen(
                                     },
                                 )
                                 if (!eink && !listView) androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (prefs.shelfSpines) "Обложками на полках" else "Корешками на полках") },
+                                    leadingIcon = { Icon(Glyphs.ViewList, contentDescription = null) },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { app.settings.setShelfSpines(!prefs.shelfSpines) }
+                                    },
+                                )
+                                if (!eink && !listView && !prefs.shelfSpines) androidx.compose.material3.DropdownMenuItem(
                                     text = { Text(if (prefs.shelfWood) "Без деревянных полок" else "Деревянные полки") },
                                     leadingIcon = { Icon(Glyphs.LibraryBooks, contentDescription = null) },
                                     onClick = {
@@ -626,6 +645,8 @@ fun LibraryScreen(
                             )
                         } else if (eink) {
                             EinkShelf(cells, listView, page + catPick + prefs.shelfSort + prefs.shelfGroup, Modifier.weight(1f).padding(horizontal = 16.dp), cellView)
+                        } else if (spines) {
+                            SpineGrid(cells, { spineCellWidth(it, ::pagesFor) }, cellView, Modifier.weight(1f))
                         } else if (wood) {
                             WoodGrid(cells, cellView, Modifier.weight(1f))
                         } else {
@@ -755,13 +776,16 @@ fun LibraryScreen(
                                 val strip: @Composable () -> Unit = {
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(if (wood) 14.dp else 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (spines) 2.dp else if (wood) 14.dp else 12.dp),
                                         verticalAlignment = Alignment.Bottom,
                                     ) {
-                                        items(list, key = { it.key }) { c -> cellView(c, Modifier.width(if (wood) 92.dp else 98.dp)) }
+                                        items(list, key = { it.key }) { c ->
+                                            cellView(c, if (spines) Modifier else Modifier.width(if (wood) 92.dp else 98.dp))
+                                        }
                                     }
                                 }
-                                if (wood) WoodRow(92.dp) { strip() } else strip()
+                                if (spines) WoodRow(SPINE_FOOT) { strip() }
+                                else if (wood) WoodRow(bookFoot(92.dp)) { strip() } else strip()
                             }
                         }
                         row("new", "Новое в библиотеке", "все", { push(PAGE_NEW) }, newBooks.take(ROW_MAX).map { ShelfCell.One(it) })

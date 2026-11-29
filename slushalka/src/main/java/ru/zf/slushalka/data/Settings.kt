@@ -231,6 +231,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val shelfOnlyOn: Boolean = true,
         /** Полка деревянными полками (29.11.2026): ряды стоят на досках, фон - тёмное дерево. */
         val shelfWood: Boolean = false,
+        /** Корешками на полках (29.11.2026): толщина по страницам, цвет обложки. */
+        val shelfSpines: Boolean = false,
         /**
          * Имя этого устройства в синхронизации мест: у каждого устройства свой
          * файл мест. Пусто - модель телефона.
@@ -370,6 +372,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 shelfOnlyName = p[KEY_SHELF_ONLY_NAME].orEmpty(),
                 shelfOnlyOn = p[KEY_SHELF_ONLY_ON] ?: true,
                 shelfWood = p[KEY_SHELF_WOOD] ?: false,
+                shelfSpines = p[KEY_SHELF_SPINES] ?: false,
                 deviceName = p[KEY_DEVICE_NAME] ?: "",
                 parentPin = p[KEY_PARENT_PIN] ?: "",
             )
@@ -622,6 +625,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setShelfGroup(v: String) = edit { if (v in GROUPS) it[KEY_SHELF_GROUP] = v }
     suspend fun setShelfOnlyOn(on: Boolean) = edit { it[KEY_SHELF_ONLY_ON] = on }
     suspend fun setShelfWood(on: Boolean) = edit { it[KEY_SHELF_WOOD] = on }
+    suspend fun setShelfSpines(on: Boolean) = edit { it[KEY_SHELF_SPINES] = on }
     suspend fun setDeviceName(v: String) = edit { it[KEY_DEVICE_NAME] = v.trim() }
     suspend fun setParentPin(v: String) = edit { it[KEY_PARENT_PIN] = v.trim() }
 
@@ -1164,6 +1168,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         private val KEY_SHELF_ONLY_NAME = stringPreferencesKey("shelf_only_name")
         private val KEY_SHELF_ONLY_ON = booleanPreferencesKey("shelf_only_on")
         private val KEY_SHELF_WOOD = booleanPreferencesKey("shelf_wood")
+        private val KEY_SHELF_SPINES = booleanPreferencesKey("shelf_spines")
         private val KEY_DEVICE_NAME = stringPreferencesKey("device_name")
         private val KEY_PARENT_PIN = stringPreferencesKey("parent_pin")
         private val KEY_PRESET_MARK = stringPreferencesKey("preset_mark")
