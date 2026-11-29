@@ -480,6 +480,9 @@ fun LibraryScreen(
 
     // На деревянных полках верх - карниз шкафа, а не чёрная панель (30.11.2026).
     val barMod = if (wood) Modifier.woodCrown() else Modifier
+    // На главной в карнизе висит люстра: от верхнего края экрана, позади
+    // названия и кнопок, ниже карниза - поверх полок (30.11.2026).
+    val homeBarMod = if (wood) Modifier.woodCrown(lamp = prefs.shelfLamp) else Modifier
     val barColors = if (wood) {
         androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
@@ -542,7 +545,7 @@ fun LibraryScreen(
                     },
                 )
                 else -> TopAppBar(
-                    modifier = barMod,
+                    modifier = homeBarMod,
                     colors = barColors,
                     title = { Text("Слушалка") },
                     actions = {
@@ -863,10 +866,6 @@ fun LibraryScreen(
                         }
                     }
                     }
-                    // Люстра висит над шкафом и не уезжает: полки прокручиваются под
-                    // ней (30.11.2026, владелец: «повесить выше, к самому верху экрана,
-                    // и висеть над всем, что прокручивается»).
-                    if (wood && prefs.shelfLamp) Chandelier(Modifier.align(Alignment.TopCenter))
                     }
                 }
             }

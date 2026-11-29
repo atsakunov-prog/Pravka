@@ -980,7 +980,7 @@ private fun DrawScope.lampOver(lampY: Float) {
 }
 
 /**
- * [lamp] - над списком висит люстра ([Chandelier]): свет идёт от неё; без
+ * [lamp] - над списком висит люстра (в карнизе, [woodCrown]): свет идёт от неё; без
  * люстры - просто сверху.
  */
 @Composable
@@ -1007,78 +1007,50 @@ internal fun Modifier.woodBackground(lamp: Boolean = false): Modifier {
         }
 }
 
-/** Где у люстры огни - от верха списка: туда ставится центр света. */
-private val LAMP_BULBS = 24.dp
+/** Где у люстры огни - от верха списка (люстра выше него, в карнизе): центр света. */
+private val LAMP_BULBS = (-40).dp
 
 /**
  * Люстра над шкафом (30.11.2026, владелец: «развесистую люстру наверху по
  * центру, чтобы свисала и оттуда освещала, как в библиотеке»; потом -
- * «повесить выше, к самому верху экрана, и висеть над всем, что
- * прокручивается»; потом - «сильно урезать цепь, начинаться прямо наверху,
- * чуть залезая за строку "Слушалки"»). Висит сразу под карнизом и не уезжает:
- * полки едут под ней; цепь у картинки срезана почти целиком ([lampTop]),
- * верх уходит под строку на [LAMP_TUCK]. Выключается в «⋮». Картинка -
- * `lamp_candles` (люстра со свечами - огни мерцают), если её нет -
- * `lamp_chandelier`. Вокруг огней - тёплое свечение; общий свет - [lampOver].
- * Касаний не ловит: книги под ней нажимаются.
+ * «к самому верху экрана, висеть над всем, что прокручивается», «урезать
+ * цепь, начинаться прямо наверху», «висит не так низко»). Рисуется карнизом
+ * главной ([woodCrown] с lamp): огрызок цепи - от верхнего края экрана,
+ * люстра - позади названия и кнопок (они видны на любом экране), ниже карниза
+ * свисает поверх полок и не уезжает при прокрутке. Картинка владельца
+ * `lamp_chandelier`, цепь срезана ([lampTop]). Вокруг плафонов - тёплое
+ * свечение; общий свет - [lampOver]. Выключается в «⋮».
  */
-@Composable
-internal fun Chandelier(modifier: Modifier = Modifier) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val candles = androidx.compose.runtime.remember { ShelfTex.get(ctx, "lamp_candles") }
-    val img = candles ?: androidx.compose.runtime.remember { ShelfTex.get(ctx, "lamp_chandelier") } ?: return
-    // Свечи дрожат: свечение чуть гуляет, неровно. У ламп - ровный свет.
-    // Шагами раз в 110-190 мс, а не каждый кадр: огонь и так дрожит рывками,
-    // а полка, открытая надолго, не гоняет перерисовку 60 раз в секунду.
-    val flicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    if (candles != null) {
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            val rnd = java.util.Random()
-            while (true) {
-                flicker.floatValue = 0.84f + rnd.nextFloat() * 0.16f
-                kotlinx.coroutines.delay(110L + rnd.nextInt(80))
-            }
-        }
-    }
-    val cut = androidx.compose.runtime.remember(img) { lampTop(img) }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val cw = (maxWidth * 0.36f).coerceIn(150.dp, 280.dp)
-        val ch = cw * ((img.height - cut).toFloat() / img.width)
-        Canvas(Modifier.align(Alignment.TopCenter).offset(y = -LAMP_TUCK).width(cw).height(ch)) {
-            val w = size.width
-            val h = size.height
-            val k = flicker.floatValue
-            val c = Offset(w / 2, h * 0.30f)
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Color(0xFFFFD9A0).copy(alpha = 0.50f * k),
-                    0.35f to Color(0xFFFFC070).copy(alpha = 0.18f * k),
-                    1f to Color.Transparent,
-                    center = c,
-                    radius = w * 0.95f,
-                ),
-                radius = w * 0.95f,
-                center = c,
-            )
-            drawImage(
-                img,
-                srcOffset = androidx.compose.ui.unit.IntOffset(0, cut),
-                srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height - cut),
-                dstOffset = androidx.compose.ui.unit.IntOffset.Zero,
-                dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
-                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-            )
-        }
-    }
+private fun DrawScope.chandelier(img: androidx.compose.ui.graphics.ImageBitmap, cut: Int) {
+    val w = (size.width * 0.36f).coerceIn(150.dp.toPx(), 280.dp.toPx())
+    val h = w * (img.height - cut) / img.width
+    val x0 = (size.width - w) / 2
+    val c = Offset(size.width / 2, h * 0.38f)
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color(0xFFFFD9A0).copy(alpha = 0.50f),
+            0.35f to Color(0xFFFFC070).copy(alpha = 0.18f),
+            1f to Color.Transparent,
+            center = c,
+            radius = w * 0.95f,
+        ),
+        radius = w * 0.95f,
+        center = c,
+    )
+    drawImage(
+        img,
+        srcOffset = androidx.compose.ui.unit.IntOffset(0, cut),
+        srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height - cut),
+        dstOffset = androidx.compose.ui.unit.IntOffset(x0.toInt(), 0),
+        dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+    )
 }
-
-/** На сколько верх люстры уходит под строку «Слушалка». */
-private val LAMP_TUCK = 7.dp
 
 /**
  * Где у картинки люстры кончается цепь: первая строка, где что-то есть в
  * стороне от середины (верхние рожки и огни), минус шестнадцатая ширины:
- * кольцо с огрызком цепи остаётся и уходит под строку, огни - ниже неё.
+ * кольцо с огрызком цепи остаётся - от него люстра висит у верхнего края.
  */
 private fun lampTop(img: androidx.compose.ui.graphics.ImageBitmap): Int {
     val bmp = img.asAndroidBitmap()
@@ -1102,9 +1074,12 @@ private fun lampTop(img: androidx.compose.ui.graphics.ImageBitmap): Int {
  * стенки ореха, темнее, снизу - дубовая кромка и тень на полки.
  */
 @Composable
-internal fun Modifier.woodCrown(): Modifier {
+internal fun Modifier.woodCrown(lamp: Boolean = false): Modifier {
     val wall = rememberTexNamed("wood_wall")
     val edge = rememberTex("wood_plank", 7)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val lampImg = androidx.compose.runtime.remember(lamp) { if (lamp) ShelfTex.get(ctx, "lamp_chandelier") else null }
+    val lampCut = androidx.compose.runtime.remember(lampImg) { lampImg?.let { lampTop(it) } ?: 0 }
     return this.drawBehind {
         if (wall != null) {
             wall.tile(0.75f, 0f, 0f)
@@ -1133,6 +1108,8 @@ internal fun Modifier.woodCrown(): Modifier {
             topLeft = Offset(0f, size.height),
             size = Size(size.width, 14.dp.toPx()),
         )
+        // Люстра: позади названия и кнопок, ниже карниза - поверх полок.
+        lampImg?.let { chandelier(it, lampCut) }
     }
 }
 
