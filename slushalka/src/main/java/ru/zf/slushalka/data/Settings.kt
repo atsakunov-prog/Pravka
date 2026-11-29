@@ -225,6 +225,12 @@ class Settings(private val context: Context, scope: CoroutineScope) {
          * файл мест. Пусто - модель телефона.
          */
         val deviceName: String = "",
+        /**
+         * Родительский код (29.11.2026): «pbkdf2:<итераций>:<соль hex>:<хеш hex>» -
+         * как PIN настроек в Genius, сам код не хранится. Пусто - Claude без кода.
+         * Задаётся набором устройства ([Preset]), снимается только им же ([ParentGate]).
+         */
+        val parentPin: String = "",
     ) {
         /** Как устройство подписывает свои места: имя из настроек или модель. */
         val device: String
@@ -350,6 +356,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 shelfSort = p[KEY_SHELF_SORT]?.takeIf { it in SORTS } ?: SORT_ADDED,
                 shelfGroup = p[KEY_SHELF_GROUP]?.takeIf { it in GROUPS } ?: GROUP_SERIES,
                 deviceName = p[KEY_DEVICE_NAME] ?: "",
+                parentPin = p[KEY_PARENT_PIN] ?: "",
             )
         }
         .stateIn(scope, SharingStarted.Eagerly, Prefs())
@@ -554,13 +561,18 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setShelfSort(v: String) = edit { if (v in SORTS) it[KEY_SHELF_SORT] = v }
     suspend fun setShelfGroup(v: String) = edit { if (v in GROUPS) it[KEY_SHELF_GROUP] = v }
     suspend fun setDeviceName(v: String) = edit { it[KEY_DEVICE_NAME] = v.trim() }
+    suspend fun setParentPin(v: String) = edit { it[KEY_PARENT_PIN] = v.trim() }
 
     /**
      * Готовый набор устройства ([Preset]): только дописывает пустое. Что уже
      * выбрано на устройстве - имя, облако, ключ - не трогает, поэтому сборка с
      * набором, поставленная поверх чужой Слушалки, её не перепишет.
      */
-    suspend fun fillPreset(j: org.json.JSONObject) = edit { p ->
+    suspend fun fillPreset(j: org.json.JSONObject, mark: String) = edit { p ->
+        // Один набор - один раз: иначе снятый в настройках родительский код
+        // возвращался бы при каждом запуске, пока стоит сборка с набором.
+        if (p[KEY_PRESET_MARK] == mark) return@edit
+        p[KEY_PRESET_MARK] = mark
         fun put(key: Preferences.Key<String>, v: String) {
             if (v.isNotBlank() && p[key].isNullOrBlank()) p[key] = v
         }
@@ -573,6 +585,14 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         put(KEY_CLOUD_DIR, if (dir.isNotEmpty() && dir.trim('/').isEmpty()) ROOT_DIR else dir.trim('/'))
         put(KEY_API, j.optString("apiKey").trim())
         j.optString("readerDevice").takeIf { it in DEVICES }?.let { put(KEY_R_DEVICE, it) }
+        // Родительский код - солью и хешем, как в Genius: {"iter", "salt", "hash"}.
+        j.optJSONObject("parentPin")?.let { o ->
+            val iter = o.optInt("iter")
+            val salt = o.optString("salt").trim().lowercase()
+            val hash = o.optString("hash").trim().lowercase()
+            val hex = Regex("^[0-9a-f]+$")
+            if (iter > 0 && hex.matches(salt) && hex.matches(hash)) put(KEY_PARENT_PIN, "pbkdf2:$iter:$salt:$hash")
+        }
     }
 
     companion object {
@@ -1052,6 +1072,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         private val KEY_SHELF_SORT = stringPreferencesKey("shelf_order")
         private val KEY_SHELF_GROUP = stringPreferencesKey("shelf_group")
         private val KEY_DEVICE_NAME = stringPreferencesKey("device_name")
+        private val KEY_PARENT_PIN = stringPreferencesKey("parent_pin")
+        private val KEY_PRESET_MARK = stringPreferencesKey("preset_mark")
     }
 }
 

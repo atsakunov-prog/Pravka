@@ -594,6 +594,7 @@ internal fun PagedBody(
                         page = page, side = side, app = app, bookId = bookId, palette = palette,
                         hits = hits, tones = tones, look = look, shape = shape,
                         pad = pagePadding(look, card, side, topInset, bottomInset, shape.half),
+                        inner = pageInner(look, topInset, bottomInset),
                         margins = margins, style = style, contStyle = contStyle,
                         headingStyle = headingStyle, gap = gap,
                         marks = page?.let { marksAt(it.startChar, numberOf(it.startChar)) } ?: PageMarks(),
@@ -719,6 +720,8 @@ internal fun PageFace(
     look: PageLook,
     shape: BookShape,
     pad: PaddingValues,
+    /** Отступ набора внутри листа ([pageInner]): у листа во весь экран - от выреза камеры. */
+    inner: PaddingValues,
     margins: PageMargins,
     style: TextStyle,
     contStyle: TextStyle,
@@ -747,6 +750,8 @@ internal fun PageFace(
         modifier
             .padding(pad)
             .pageSheet(tones, look, shape, side)
+            // Лист во весь экран - до края, набор - под вырезом камеры (pageInner).
+            .padding(inner)
     ) {
         if (page == null) return@Box
         if (ghost != null && (look.bleed > 0f || onBackLayer != null)) {

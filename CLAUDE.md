@@ -217,6 +217,13 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `Streaming.askMobile` → `MobileDialog` в `MainActivity`, `PlayerHolder.retry`
     перезагружает очередь; кэш — `Prefs.streamCacheMb`, раздел настроек
     «Звук с сервера» (`StreamSettings`).
+  - Родительский код — `data/ParentGate.kt` (стоит в `ClaudeClient.chat/
+    createBatch` и `RazborEngine.order`; соль и хеш как у PIN Genius, из
+    набора устройства `parentPin`), окно с цифрами — `ui/ParentPinDialog.kt`
+    (`MainActivity` по `gate.asking`, снять — в настройках тем же кодом).
+  - Листы поверх книги — `PaperSheet` в `ui/Paper.kt`: потолок на содержимом
+    (лист на дне экрана), на e-ink рамка `sheetFrame` и фон на содержимом, выезд
+    невидимым (альфа до `Expanded`), закрытие без съезда.
   - `update/Updater.kt` — самообновление из `apk-builds`.
   - `stats/` — `Journal.kt` (журнал подходов: плеер
     тиком и паузой, читалка страницей и уходом, озвучка абзацем; паузы до 15

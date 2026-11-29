@@ -34,6 +34,8 @@ class SlushalkaApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     lateinit var settings: Settings; private set
+    /** Родительский код перед Claude: на детском устройстве (data/ParentGate.kt). */
+    lateinit var gate: ru.zf.slushalka.data.ParentGate; private set
     lateinit var positions: PositionStore; private set
     lateinit var library: LibraryStore; private set
     /** Когда книга легла на полку - для порядка «Добавленные». */
@@ -80,6 +82,7 @@ class SlushalkaApp : Application() {
         settings = Settings(this, scope)
         // Сборка для устройства семьи несёт его имя и вход в библиотеку (data/Preset.kt).
         ru.zf.slushalka.data.Preset.apply(this, settings)
+        gate = ru.zf.slushalka.data.ParentGate(settings)
         positions = PositionStore(this)
         library = LibraryStore(this)
         added = ru.zf.slushalka.data.AddedStore(this)
@@ -104,10 +107,10 @@ class SlushalkaApp : Application() {
         updater = Updater(this, settings)
         speaker = Speaker(this)
         recognizer = ChunkRecognizer(this)
-        val claude = ClaudeClient(settings)
+        val claude = ClaudeClient(settings, gate)
         ask = AskEngine(settings, claude, askLog)
         guide = GuideEngine(this, settings, claude, GuideStore(this), askLog, bookDir)
-        razbor = ru.zf.slushalka.ask.RazborEngine(settings, ru.zf.slushalka.data.RazborStore(this), bookDir, guide)
+        razbor = ru.zf.slushalka.ask.RazborEngine(settings, ru.zf.slushalka.data.RazborStore(this), bookDir, guide, gate)
         advisor = Advisor(this, claude)
         search = ru.zf.slushalka.ask.MeaningSearch(claude, settings, askLog)
         talk = ru.zf.slushalka.ask.BookTalk(claude, settings, askLog)

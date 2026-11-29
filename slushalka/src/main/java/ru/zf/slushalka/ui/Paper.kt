@@ -58,6 +58,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
@@ -205,8 +208,21 @@ fun PaperSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PaperTheme(app) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val eink = LocalEink.current
+        val close by androidx.compose.runtime.rememberUpdatedState(onClose)
+        // На электронной бумаге лист не выезжает и не уезжает (29.11.2026):
+        // каждый кадр пружины e-ink рисует поверх недостёртого прежнего. Выезд
+        // Материала не отключается снаружи (схема движения у него внутренняя),
+        // поэтому лист выезжает невидимым и проявляется разом, встав на место
+        // (альфа ниже), а закрытие - мимо листа, «назад», взмах вниз - убирает
+        // его сразу, без съезда. Родиться раскрытым лист не может: Материал
+        // тогда ставит его выше места, и снизу торчит панель читалки.
+        val sheet = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { v ->
+                if (eink && v == androidx.compose.material3.SheetValue.Hidden) { close(); false } else true
+            },
+        )
         val window = LocalWindowInfo.current.containerSize.height
         val ceiling = sheetCeiling()
         // Предел «Вида» - на содержимом, а не на самом листе: Материал считает
@@ -227,34 +243,59 @@ fun PaperSheet(
             // а с ней и точка «развёрнут» - и пружина начиналась заново с той же
             // скоростью вверх. Поэтому отступа сверху у листа нет, а его потолок
             // меряется снаружи, в окне приложения: не выше строки состояния.
-            modifier = Modifier.maxHeightPx(ceiling).then(
-                // Без затемнения на e-ink лист отделён от страницы рамкой.
-                if (eink) Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                else Modifier,
-            ),
-            contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
-            containerColor = MaterialTheme.colorScheme.surface,
+            // Потолок - на содержимом (29.11.2026): на самом листе он урезал
+            // высоту, от которой Материал считает место листа, и любой лист
+            // висел над низом экрана на строку состояния с зазором - из-под
+            // него торчала нижняя панель читалки.
+            // На e-ink отступ снизу - внутри рамки листа, иначе боковые линии
+            // рамки обрывались бы над панелью навигации.
+            contentWindowInsets = {
+                if (eink) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+            },
+            // На e-ink лист рисует себя сам, вместе с рамкой и под общей альфой:
+            // фон Материала проступал бы во время невидимого выезда.
+            containerColor = if (eink) Color.Transparent else MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            dragHandle = {
-                Box(
-                    Modifier
-                        .padding(top = 10.dp, bottom = 4.dp)
-                        .size(width = 38.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (eink) 0.8f else 0.22f)),
-                )
-            },
+            // На e-ink ручка рисуется внутри рамки, вместе с содержимым.
+            dragHandle = if (eink) null else ({ SheetHandle(eink = false) }),
         ) {
+            val surface = MaterialTheme.colorScheme.surface
+            // Ручка вне e-ink стоит над содержимым, в том же листе: её высота
+            // вычитается из потолка, чтобы весь лист оставался под ним.
+            val handlePx = if (eink) 0 else with(LocalDensity.current) { 18.dp.roundToPx() }
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .maxHeightPx((ceiling - handlePx).coerceAtLeast(1))
                     .then(if (tall) Modifier.fillMaxHeight() else Modifier)
+                    .then(
+                        if (eink) Modifier
+                            .graphicsLayer {
+                                alpha = if (sheet.currentValue == androidx.compose.material3.SheetValue.Expanded) 1f else 0f
+                            }
+                            .background(surface, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                        else Modifier
+                    )
+                    // Без затемнения на e-ink лист отделён от страницы рамкой.
+                    // Рамка - на содержимом, а не на самом листе (29.11.2026):
+                    // модификатор листа Материал кладёт до своего сдвига, и
+                    // рамка стояла там, где лист был бы без выезда, - от верха
+                    // экрана до середины листа. На фото с читалки это был
+                    // контур вокруг верхней панели и линия поперёк «Вида» на
+                    // «КЕГЛЕ», под которой содержимое шло дальше без рамки.
+                    .then(
+                        if (eink) Modifier
+                            .sheetFrame(MaterialTheme.colorScheme.onSurface)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        else Modifier
+                    )
                     .then(if (cap > 0) Modifier.maxHeightPx(cap) else Modifier)
                     .nestedScroll(KeepSheetStill)
                     .imePadding(),
             ) {
+                if (eink) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SheetHandle(eink = true) }
                 PaperHeader(icon, title, subtitle, actions, onClose)
                 Column(
                     Modifier
@@ -284,6 +325,37 @@ private fun sheetCeiling(): Int {
     if (window <= 0) return 0
     val top = WindowInsets.safeDrawing.getTop(density)
     return (window - top - with(density) { 16.dp.roundToPx() }).coerceAtLeast(0)
+}
+
+/** Ручка листа: на e-ink плотная - бледная серая там рассыпается в точки. */
+@Composable
+private fun SheetHandle(eink: Boolean) {
+    Box(
+        Modifier
+            .padding(top = 10.dp, bottom = 4.dp)
+            .size(width = 38.dp, height = 4.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (eink) 0.8f else 0.22f)),
+    )
+}
+
+/**
+ * Рамка листа на e-ink: верх со скруглением и бока до низа, без нижней линии -
+ * лист стоит на краю экрана.
+ */
+private fun Modifier.sheetFrame(color: Color): Modifier = drawBehind {
+    val w = 1.5.dp.toPx()
+    val h = w / 2f
+    val r = (26.dp.toPx() - h).coerceAtLeast(0f)
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(h, size.height)
+        lineTo(h, h + r)
+        arcTo(androidx.compose.ui.geometry.Rect(h, h, h + 2 * r, h + 2 * r), 180f, 90f, false)
+        lineTo(size.width - h - r, h)
+        arcTo(androidx.compose.ui.geometry.Rect(size.width - h - 2 * r, h, size.width - h, h + 2 * r), 270f, 90f, false)
+        lineTo(size.width - h, size.height)
+    }
+    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
 }
 
 /** Не выше [px] пикселей; 0 - без потолка. */

@@ -16,7 +16,11 @@ import ru.zf.slushalka.data.Settings
  * Anthropic Messages API напрямую с телефона - как в Правке: ключ вводится в
  * настройках и с устройства не уезжает, никаких прокси посередине.
  */
-class ClaudeClient(private val settings: Settings) {
+class ClaudeClient(
+    private val settings: Settings,
+    /** Родительский код: на детском устройстве платный запрос ждёт его (data/ParentGate.kt). */
+    private val gate: ru.zf.slushalka.data.ParentGate? = null,
+) {
 
     /** Кусок системного промпта. [cache] - можно ли кэшировать его на час. */
     data class Block(val text: String, val cache: Boolean = false)
@@ -80,6 +84,9 @@ class ClaudeClient(private val settings: Settings) {
         onDelta: (String) -> Unit = {},
     ): Result<Reply> = withContext(Dispatchers.IO) {
         runCatching {
+            // Сначала код, потом всё остальное: на детском устройстве любая
+            // просьба к Claude начинается с него.
+            if (gate != null && !gate.pass()) throw ApiException(ru.zf.slushalka.data.ParentGate.LOCKED)
             val key = settings.now().apiKey
             if (key.isBlank()) throw ApiException("Не задан ключ Anthropic - вставь его в настройках.")
 
@@ -169,6 +176,7 @@ class ClaudeClient(private val settings: Settings) {
      */
     suspend fun createBatch(requests: List<JSONObject>): Result<Batch> = withContext(Dispatchers.IO) {
         runCatching {
+            if (gate != null && !gate.pass()) throw ApiException(ru.zf.slushalka.data.ParentGate.LOCKED)
             val body = JSONObject().put("requests", JSONArray(requests))
             val req = builder("$API/messages/batches")
                 .post(body.toString().toRequestBody("application/json".toMediaType()))

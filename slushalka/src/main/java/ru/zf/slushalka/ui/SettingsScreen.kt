@@ -341,18 +341,35 @@ fun SettingsScreen(app: SlushalkaApp, onBack: () -> Unit, onPickTree: () -> Unit
             Group("Claude")
 
             Section("Вопросы")
-            OutlinedTextField(
-                value = key,
-                onValueChange = {
-                    key = it
-                    scope.launch { state.settings.setApiKey(it) }
-                },
-                label = { Text("Ключ Anthropic") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-            )
-            Note("Ключ живёт только на этом телефоне - как в Правке, без всяких прокси.")
+            if (prefs.parentPin.isNotBlank()) {
+                // Детское устройство: ключ не показывается и не правится, а код
+                // снимается только самим кодом (data/ParentGate.kt).
+                var removing by remember { mutableStateOf(false) }
+                Note(
+                    "Родительский код включён: вопросы, пересказы, справочник и разбор книги - только " +
+                        "после кода. Верный код открывает Claude на 15 минут."
+                )
+                TextButton(onClick = { removing = true }) { Text("Снять родительский код") }
+                if (removing) ParentPinDialog(
+                    title = "Код, чтобы снять защиту",
+                    note = null,
+                    onPin = { pin -> app.gate.remove(pin).also { if (it == null) removing = false } },
+                    onCancel = { removing = false },
+                )
+            } else {
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = {
+                        key = it
+                        scope.launch { state.settings.setApiKey(it) }
+                    },
+                    label = { Text("Ключ Anthropic") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Note("Ключ живёт только на этом телефоне - как в Правке, без всяких прокси.")
+            }
 
             Spacer(Modifier.height(8.dp))
             Note(

@@ -444,6 +444,14 @@ class MainActivity : ComponentActivity() {
             val askMobile by app.streaming.askMobile.collectAsState()
             if (askMobile) MobileDialog()
 
+            // Детское устройство: Claude ждёт родительского кода - окно поверх
+            // любого экрана, вопрос мог прийти из листа, разговора или каталога.
+            val askPin by app.gate.asking.collectAsState()
+            if (askPin) ru.zf.slushalka.ui.ParentPinDialog(
+                onPin = { pin -> app.gate.tryPin(pin) },
+                onCancel = { app.gate.cancel() },
+            )
+
             if (asking) {
                 AskSheet(
                     app = app,

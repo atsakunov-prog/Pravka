@@ -287,6 +287,8 @@ internal fun ScrollBody(
                 .fillMaxSize()
                 .padding(pagePadding(look, card, PageSide.SINGLE, safeTop, safeBottom))
                 .pageSheet(tones, look, shape, PageSide.SINGLE)
+                // Лист во весь экран - до края, лента - под вырезом камеры (pageInner).
+                .padding(pageInner(look, safeTop, safeBottom))
         ) {
             LazyColumn(
                 state = listState,

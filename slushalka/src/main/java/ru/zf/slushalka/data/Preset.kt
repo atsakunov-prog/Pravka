@@ -16,7 +16,10 @@ import kotlinx.coroutines.runBlocking
  * ничего не теряет: набор к тому времени уже лежит в DataStore.
  *
  * Поля (все необязательные): profile, device, cloudUrl, cloudUser, cloudPass,
- * cloudDir («/» - корень сервера), apiKey, readerDevice (как [Settings.DEVICES]).
+ * cloudDir («/» - корень сервера), apiKey, readerDevice (как [Settings.DEVICES]),
+ * parentPin - родительский код солью и хешем, {"iter", "salt", "hash"}, как PIN
+ * настроек Genius ([ParentGate]). Набор применяется один раз (по отпечатку):
+ * снятое в настройках не возвращается при следующем запуске.
  */
 object Preset {
     const val ASSET = "preset.json"
@@ -29,9 +32,13 @@ object Preset {
     fun apply(context: Context, settings: Settings) {
         val has = runCatching { context.assets.list("")?.contains(ASSET) == true }.getOrDefault(false)
         if (!has) return
-        val json = runCatching {
-            org.json.JSONObject(context.assets.open(ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() })
+        val text = runCatching {
+            context.assets.open(ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrNull() ?: return
-        runCatching { runBlocking(Dispatchers.IO) { settings.fillPreset(json) } }
+        val json = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return
+        // Отпечаток набора: тот же набор второй раз не применяется (Settings.fillPreset).
+        val mark = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(16)
+        runCatching { runBlocking(Dispatchers.IO) { settings.fillPreset(json, mark) } }
     }
 }

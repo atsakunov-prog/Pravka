@@ -38,6 +38,8 @@ class RazborEngine(
     private val store: RazborStore,
     private val dir: BookDir,
     private val guide: GuideEngine,
+    /** Разбор на сервере - тоже Claude и деньги: на детском устройстве по коду. */
+    private val gate: ru.zf.slushalka.data.ParentGate? = null,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -167,6 +169,7 @@ class RazborEngine(
             watch(book, text)
             return Result.success(known)
         }
+        if (gate != null && !gate.pass()) return Result.failure(IllegalStateException(ru.zf.slushalka.data.ParentGate.LOCKED))
         val p = settings.now()
         val order = Order(QUEUED, p.profile.ifBlank { "без имени" }, p.device, System.currentTimeMillis())
         val ok = withContext(Dispatchers.IO) { dir.writeServer(book, ORDER, order.toJson().toString()) }
