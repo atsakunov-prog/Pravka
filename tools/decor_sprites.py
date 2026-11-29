@@ -52,7 +52,7 @@ def cut(src, rotate=0.0):
         holes = np.isin(lab, idx[hole])
         bg = bg | holes
     # Светлая кайма, которой ИИ обводит вещь, - съесть фоном на 3 пикселя внутрь.
-    halo = (mn >= 205) & ((mx - mn) <= 26)
+    halo = (mn >= 195) & ((mx - mn) <= 34)
     for _ in range(3):
         bg = bg | (ndimage.binary_dilation(bg) & halo)
     # Мягкий край: полоса в 3 пикселя у фона, прозрачность - по тому, насколько
@@ -72,6 +72,10 @@ def cut(src, rotate=0.0):
     alpha = np.where(zone, blurred, alpha)
     deep = bg & ~ndimage.binary_dilation(~bg, iterations=2)
     alpha[deep] = 0
+    # Ещё на пиксель внутрь и мягко: светлый пунктир по контуру (зашит в
+    # картинку генератором) уходит под край.
+    shrunk = ndimage.gaussian_filter(ndimage.grey_erosion(alpha, size=(3, 3)), 0.8)
+    alpha = np.where(zone, np.minimum(alpha, shrunk), alpha)
     # Сор вокруг вещи (пятна шума JPEG на фоне) - убрать: остаются только
     # крупные куски, сама вещь и то, что рядом с ней (ягоды на ветках).
     solid = alpha > 0.5
@@ -82,9 +86,20 @@ def cut(src, rotate=0.0):
         keep[1:] = sizes >= max(sizes.max() * 0.004, 30)
         mask = ndimage.binary_dilation(keep[lab2], iterations=4)
         alpha = np.where(mask, alpha, 0.0)
-    # Снять белизну с полупрозрачных краёв.
+    # Край без белого свечения (владелец: «края чуть светятся белым из-за
+    # фона»). Полупрозрачные пиксели края берут цвет у ближайшего плотного
+    # пикселя самой вещи, а не у белого фона; прозрачные - тоже (иначе при
+    # уменьшении белый из-под прозрачного подмешивался бы в край).
     k = np.clip(alpha, 1e-3, 1.0)[..., None]
-    rgb = np.clip((a - 255.0 * (1 - k)) / k, 0, 255)
+    unpre = np.clip((a - 255.0 * (1 - k)) / k, 0, 255)
+    opaque = alpha >= 0.9
+    if opaque.any():
+        _, (iy, ix) = ndimage.distance_transform_edt(~opaque, return_indices=True)
+        inner = a[iy, ix]
+        own = np.clip((alpha - 0.45) / 0.45, 0.0, 1.0)[..., None]
+        rgb = np.where(opaque[..., None], a, unpre * own + inner * (1 - own))
+    else:
+        rgb = unpre
     rgba = np.dstack([rgb, alpha * 255]).astype(np.uint8)
     out = Image.fromarray(rgba, 'RGBA')
     box = out.getchannel('A').point(lambda v: 255 if v > 60 else 0).getbbox()
@@ -93,7 +108,9 @@ def cut(src, rotate=0.0):
         box = (max(0, box[0] - m), max(0, box[1] - m), min(out.width, box[2] + m), min(out.height, box[3] + m))
         out = out.crop(box)
     if out.height > HEIGHT:
-        out = out.resize((round(out.width * HEIGHT / out.height), HEIGHT), Image.LANCZOS)
+        # Уменьшение - с учётом прозрачности (RGBa): цвет прозрачных пикселей
+        # не попадает в край.
+        out = out.convert('RGBa').resize((round(out.width * HEIGHT / out.height), HEIGHT), Image.LANCZOS).convert('RGBA')
     return out
 
 
