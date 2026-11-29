@@ -64,6 +64,12 @@ android {
         }
     }
 
+    // Сборка для одного устройства семьи: папка с preset.json (имя, вход в
+    // библиотеку) едет в assets. Сам файл живёт вне репозитория - в нём пароль.
+    (project.findProperty("presetDir") as? String)?.takeIf { it.isNotBlank() }?.let { dir ->
+        sourceSets.getByName("main").assets.srcDir(dir)
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -555,6 +555,26 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setShelfGroup(v: String) = edit { if (v in GROUPS) it[KEY_SHELF_GROUP] = v }
     suspend fun setDeviceName(v: String) = edit { it[KEY_DEVICE_NAME] = v.trim() }
 
+    /**
+     * Готовый набор устройства ([Preset]): только дописывает пустое. Что уже
+     * выбрано на устройстве - имя, облако, ключ - не трогает, поэтому сборка с
+     * набором, поставленная поверх чужой Слушалки, её не перепишет.
+     */
+    suspend fun fillPreset(j: org.json.JSONObject) = edit { p ->
+        fun put(key: Preferences.Key<String>, v: String) {
+            if (v.isNotBlank() && p[key].isNullOrBlank()) p[key] = v
+        }
+        put(KEY_PROFILE, j.optString("profile").trim())
+        put(KEY_DEVICE_NAME, j.optString("device").trim())
+        put(KEY_CLOUD_URL, j.optString("cloudUrl").trim().trimEnd('/'))
+        put(KEY_CLOUD_USER, j.optString("cloudUser").trim())
+        put(KEY_CLOUD_PASS, j.optString("cloudPass").trim())
+        val dir = j.optString("cloudDir").trim()
+        put(KEY_CLOUD_DIR, if (dir.isNotEmpty() && dir.trim('/').isEmpty()) ROOT_DIR else dir.trim('/'))
+        put(KEY_API, j.optString("apiKey").trim())
+        j.optString("readerDevice").takeIf { it in DEVICES }?.let { put(KEY_R_DEVICE, it) }
+    }
+
     companion object {
         // Модели - в ask/Models.kt: там же имена, цены и «по умолчанию».
         const val MODEL_OPUS = ru.zf.slushalka.ask.Models.OPUS_ID

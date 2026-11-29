@@ -78,6 +78,8 @@ class SlushalkaApp : Application() {
         // облаком»): ключ прежнего входа больше ничему не нужен.
         runCatching { java.io.File(filesDir, "google-auth.json").delete() }
         settings = Settings(this, scope)
+        // Сборка для устройства семьи несёт его имя и вход в библиотеку (data/Preset.kt).
+        ru.zf.slushalka.data.Preset.apply(this, settings)
         positions = PositionStore(this)
         library = LibraryStore(this)
         added = ru.zf.slushalka.data.AddedStore(this)
