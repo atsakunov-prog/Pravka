@@ -549,6 +549,14 @@ fun LibraryScreen(
                                         scope.launch { app.settings.setShelfSpines(!prefs.shelfSpines) }
                                     },
                                 )
+                                if (!eink) androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (prefs.shelfMarks) "Без закладок на книгах" else "Закладки на книгах") },
+                                    leadingIcon = { Icon(Glyphs.Bookmark, contentDescription = null) },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { app.settings.setShelfMarks(!prefs.shelfMarks) }
+                                    },
+                                )
                                 if (!eink && !listView && !prefs.shelfSpines) androidx.compose.material3.DropdownMenuItem(
                                     text = { Text(if (prefs.shelfWood) "Без деревянных полок" else "Деревянные полки") },
                                     leadingIcon = { Icon(Glyphs.LibraryBooks, contentDescription = null) },
@@ -776,7 +784,7 @@ fun LibraryScreen(
                                 val strip: @Composable () -> Unit = {
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(if (spines) 2.dp else if (wood) 14.dp else 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (spines) 0.dp else if (wood) 14.dp else 12.dp),
                                         verticalAlignment = Alignment.Bottom,
                                     ) {
                                         items(list, key = { it.key }) { c ->

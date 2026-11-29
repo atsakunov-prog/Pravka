@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,13 +85,30 @@ internal fun pagesGuess(textChars: Int, totalMs: Long, textBytes: Long, epub: Bo
 /** Доля ширины плитки под срез страниц справа от обложки. */
 private const val EDGE_SHARE = 0.13f
 
-/** Высота книги объёмом при ширине [width]: обложка 2:3 и место под ленточку снизу. */
-internal fun bookHeight(width: Dp): Dp = (width * (1f - EDGE_SHARE)) / COVER_RATIO + ribbonRoom(width)
+/** Высота книги объёмом при ширине [width]: место под закладку сверху, обложка 2:3, тень снизу. */
+internal fun bookHeight(width: Dp): Dp = markRoom(width) + (width * (1f - EDGE_SHARE)) / COVER_RATIO + BOOK_FOOT
 
-private fun ribbonRoom(width: Dp): Dp = (width * 0.09f).coerceIn(6.dp, 12.dp)
+/**
+ * Над обложкой - верх страниц (книга уходит вглубь вверх-вправо) и закладка,
+ * торчащая из них (29.11.2026: «неправильная изометрия - надо, чтобы стояла
+ * прямо на полке, тогда видны страницы справа и сверху»).
+ */
+private fun topRoom(width: Dp): Dp = width * 0.10f + 8.dp
+private fun markRoom(width: Dp): Dp = topRoom(width)
+
+/** Наклон глубины: на единицу толщины - столько вправо и столько вверх. */
+private const val DEPTH_X = 0.62f
+private const val DEPTH_Y = 0.55f
+
+/** Под книгой - место под тень. */
+private val BOOK_FOOT = 4.dp
 
 /** Сколько под низом книги объёмом в её клетке - для ряда на доске. */
-internal fun bookFoot(width: Dp): Dp = ribbonRoom(width)
+internal fun bookFoot(@Suppress("UNUSED_PARAMETER") width: Dp): Dp = BOOK_FOOT
+
+/** Показывать ли закладки на книгах полки (переключатель в «⋮»). */
+@Composable
+private fun marksOn(app: SlushalkaApp): Boolean = app.state.prefs.collectAsState().value.shelfMarks
 
 /**
  * Книга объёмом: обложка с тенью корешка, справа срез страниц - толщина по
@@ -110,9 +129,8 @@ internal fun BookBody(
     modifier: Modifier = Modifier,
     tilt: Boolean = true,
     /**
-     * Стоит на доске (деревянные полки): ровно, без наклона, низ блока
-     * страниц вровень с обложкой, тень - там, где книга касается доски
-     * (владелец: «книги как будто сползли с полки; если стоят - стоят ровно»).
+     * Стоит на доске (деревянные полки): ровно, без наклона, тень - на доске
+     * (владелец: «если стоят - стоят ровно»).
      */
     onShelf: Boolean = false,
 ) {
@@ -124,16 +142,17 @@ internal fun BookBody(
         val w = maxWidth
         val coverW = w * (1f - EDGE_SHARE)
         val coverH = coverW / COVER_RATIO
-        val room = ribbonRoom(w)
+        val top = topRoom(w)
         val seed = abs(book.id.hashCode())
+        val marks = marksOn(app)
         val angle = if (tilt && !onShelf) ((seed % 9) - 4) * 0.32f else 0f
         val lift = if (tilt && !onShelf) (((seed / 9) % 5) - 2) * 0.5f else 0f
         val share = if (progress.done) 1f else progress.share.coerceIn(0f, 1f)
-        val reading = progress.started && !progress.done
+        val reading = progress.started && !progress.done && marks
         Box(
             Modifier
                 .width(w)
-                .height(coverH + room)
+                .height(top + coverH + BOOK_FOOT)
                 .offset(y = lift.dp)
                 .graphicsLayer {
                     rotationZ = angle
@@ -141,102 +160,122 @@ internal fun BookBody(
                 },
         ) {
             Canvas(Modifier.fillMaxSize()) {
+                val y0 = top.toPx()
                 val cw = coverW.toPx()
                 val ch = coverH.toPx()
-                val maxE = w.toPx() - cw - 1f
-                // Толщина: 3 dp у тонкой, до всей ширины поля у кирпича в тысячу страниц.
-                val e = ((3.2f + pages / 45f) * (w.value / 98f)).dp.toPx().coerceIn(3f, maxE)
+                val y1 = y0 + ch
+                // Толщина книги - по страницам; уходит вглубь вверх и вправо
+                // (смотрим сверху-справа, как на полку): видны верх страниц и срез.
+                val t = ((3.5f + pages / 32f).coerceIn(4f, 17f) * (w.value / 98f)).dp.toPx()
+                val dx = (t * DEPTH_X).coerceAtMost((w - coverW).toPx() - 1f)
+                val dy = (t * DEPTH_Y).coerceAtMost(y0 - 1f)
                 if (onShelf) {
-                    // Стоит на доске: тень касания под книгой и тень на задней стенке справа.
-                    drawRect(
-                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent), startY = ch, endY = ch + room.toPx()),
-                        topLeft = Offset(-2f, ch),
-                        size = Size(cw + e + 4f, room.toPx()),
-                    )
-                    drawRect(
-                        Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), startX = cw + e, endX = cw + e + 4.dp.toPx()),
-                        topLeft = Offset(cw + e, 3.dp.toPx()),
-                        size = Size(4.dp.toPx(), ch - 3.dp.toPx()),
-                    )
+                    // Тень на доске под книгой и за ней - вглубь, туда же, куда уходит книга.
+                    val shade = Path().apply {
+                        moveTo(0f, y1)
+                        lineTo(dx, y1 - dy)
+                        lineTo(cw + dx + 3.dp.toPx(), y1 - dy)
+                        lineTo(cw + 3.dp.toPx(), y1 + 1.5.dp.toPx())
+                        close()
+                    }
+                    drawPath(shade, Color.Black.copy(alpha = 0.38f))
                 } else {
                     // Тень под книгой - мягкая, тремя слоями.
                     for (i in 0..2) {
                         val g = (i + 1) * 1.6f
                         drawRoundRect(
                             Color.Black.copy(alpha = 0.10f - i * 0.025f),
-                            topLeft = Offset(g * 0.6f, g),
-                            size = Size(cw + e, ch),
+                            topLeft = Offset(g * 0.6f, y0 - dy + g),
+                            size = Size(cw + dx, ch + dy),
                             cornerRadius = CornerRadius(3.dp.toPx()),
                         )
                     }
                 }
-                // Срез страниц: трапеция - дальний край чуть ниже и короче;
-                // на доске низ ровный - книга стоит на нём.
-                val k = e * 0.22f
-                val kb = if (onShelf) 0f else k * 0.5f
-                val block = Path().apply {
-                    moveTo(cw - 1f, 1f)
-                    lineTo(cw + e, k)
-                    lineTo(cw + e, ch - kb)
-                    lineTo(cw - 1f, ch - 1f)
+                val paper = listOf(Color(0xFFF4EDE0), Color(0xFFD6C8AE))
+                val board = Color(0xFF3B3129).copy(alpha = 0.8f)
+                // Срез справа: параллелограмм вглубь-вверх.
+                val side = Path().apply {
+                    moveTo(cw, y0)
+                    lineTo(cw + dx, y0 - dy)
+                    lineTo(cw + dx, y1 - dy)
+                    lineTo(cw, y1)
                     close()
                 }
-                drawPath(block, Brush.horizontalGradient(listOf(Color(0xFFF3ECDE), Color(0xFFCBBB9E)), startX = cw, endX = cw + e))
-                // Кромки блока - верх и низ: на светлом фоне без них срез сливался.
-                drawLine(Color(0xFF7D6A50).copy(alpha = 0.55f), Offset(cw - 1f, 1f), Offset(cw + e, k), strokeWidth = 1f)
-                drawLine(Color(0xFF7D6A50).copy(alpha = 0.55f), Offset(cw - 1f, ch - 1f), Offset(cw + e, ch - k * 0.5f), strokeWidth = 1f)
-                // Прочитанное - чуть темнее и теплее: страницы, которые уже листали.
+                drawPath(side, Brush.horizontalGradient(listOf(Color(0xFFE6DCC8), Color(0xFFC2B194)), startX = cw, endX = cw + dx))
+                // Прочитанное - чуть темнее и теплее.
                 if (share > 0f) {
-                    val rx = cw + e * share
+                    val rx = dx * share
+                    val ry = dy * share
                     val read = Path().apply {
-                        moveTo(cw - 1f, 1f)
-                        lineTo(rx, k * share)
-                        lineTo(rx, ch - k * 0.5f * share)
-                        lineTo(cw - 1f, ch - 1f)
+                        moveTo(cw, y0)
+                        lineTo(cw + rx, y0 - ry)
+                        lineTo(cw + rx, y1 - ry)
+                        lineTo(cw, y1)
                         close()
                     }
                     drawPath(read, Color(0xFFB08A50).copy(alpha = 0.22f))
                 }
-                // Листы - тонкими штрихами.
-                val step = 1.4.dp.toPx()
-                var x = cw + step
-                var n = 0
-                while (x < cw + e - 0.5f) {
-                    val t = (x - cw) / e
+                // Листы на срезе - штрихами вдоль корешка.
+                val step = 1.3.dp.toPx()
+                val n = (dx / step).toInt()
+                for (i in 1 until n) {
+                    val f = i / n.toFloat()
                     drawLine(
-                        Color.Black.copy(alpha = if (n % 3 == 0) 0.13f else 0.06f),
-                        Offset(x, k * t + 1f),
-                        Offset(x, ch - k * 0.5f * t - 1f),
+                        Color.Black.copy(alpha = if (i % 3 == 0) 0.12f else 0.05f),
+                        Offset(cw + dx * f, y0 - dy * f + 1f),
+                        Offset(cw + dx * f, y1 - dy * f - 1f),
                         strokeWidth = 0.7f,
                     )
-                    x += step
-                    n++
                 }
-                // Задняя крышка - тёмной кромкой.
-                drawLine(Color(0xFF3B3129).copy(alpha = 0.75f), Offset(cw + e, k), Offset(cw + e, ch - k * 0.5f), strokeWidth = 1.2.dp.toPx())
-                // Ленточка-закладка: там, где ты в книге, свисает снизу.
+                // Верх страниц: параллелограмм над обложкой.
+                val head = Path().apply {
+                    moveTo(0f, y0)
+                    lineTo(dx, y0 - dy)
+                    lineTo(cw + dx, y0 - dy)
+                    lineTo(cw, y0)
+                    close()
+                }
+                drawPath(head, Brush.verticalGradient(paper, startY = y0, endY = y0 - dy))
+                val m = (dy / step).toInt()
+                for (i in 1 until m) {
+                    val f = i / m.toFloat()
+                    drawLine(
+                        Color.Black.copy(alpha = if (i % 3 == 0) 0.10f else 0.045f),
+                        Offset(dx * f + 1f, y0 - dy * f),
+                        Offset(cw + dx * f - 1f, y0 - dy * f),
+                        strokeWidth = 0.7f,
+                    )
+                }
+                // Задняя крышка - кромкой по дальним рёбрам; передняя - тонкой кромкой сверху.
+                drawLine(board, Offset(dx, y0 - dy), Offset(cw + dx, y0 - dy), strokeWidth = 1.2.dp.toPx())
+                drawLine(board, Offset(cw + dx, y0 - dy), Offset(cw + dx, y1 - dy), strokeWidth = 1.2.dp.toPx())
+                drawLine(Color.Black.copy(alpha = 0.35f), Offset(0f, y0), Offset(cw, y0), strokeWidth = 1f)
+                drawLine(Color.Black.copy(alpha = 0.35f), Offset(cw, y0), Offset(cw, y1), strokeWidth = 1f)
+                // Закладка торчит из страниц сверху - там, где ты в книге.
                 if (reading) {
-                    val rx = (cw + e * share).coerceIn(cw + 1.5.dp.toPx(), cw + e - 0.5f)
-                    val rw = 3.4.dp.toPx()
-                    val top = ch - 3.dp.toPx()
-                    val bottom = ch + room.toPx() - 1.dp.toPx()
-                    val ribbon = Path().apply {
-                        moveTo(rx - rw / 2, top)
-                        lineTo(rx + rw / 2, top)
-                        lineTo(rx + rw / 2, bottom)
-                        lineTo(rx, bottom - rw * 0.7f)
-                        lineTo(rx - rw / 2, bottom)
+                    val f = share.coerceIn(0.08f, 0.92f)
+                    val bx = cw * 0.74f + dx * f
+                    val by = y0 - dy * f
+                    val bw = 4.dp.toPx()
+                    val tip = (by - 8.dp.toPx()).coerceAtLeast(1f)
+                    val tab = Path().apply {
+                        moveTo(bx - bw / 2, by + 1f)
+                        lineTo(bx - bw / 2, tip + 1.5.dp.toPx())
+                        quadraticTo(bx - bw / 2, tip, bx, tip)
+                        quadraticTo(bx + bw / 2, tip, bx + bw / 2, tip + 1.5.dp.toPx())
+                        lineTo(bx + bw / 2, by + 1f)
                         close()
                     }
-                    drawPath(ribbon, Color(0xFFB3362C))
-                    drawLine(Color.White.copy(alpha = 0.25f), Offset(rx - rw * 0.2f, top), Offset(rx - rw * 0.2f, bottom - rw), strokeWidth = 0.8f)
+                    drawPath(tab, Color(0xFFB3362C))
+                    drawLine(Color.White.copy(alpha = 0.3f), Offset(bx - bw * 0.15f, tip + 2f), Offset(bx - bw * 0.15f, by), strokeWidth = 0.8f)
                 }
             }
             Box(
                 Modifier
+                    .offset(y = top)
                     .width(coverW)
                     .height(coverH)
-                    .clip(RoundedCornerShape(topStart = 1.5.dp, bottomStart = 1.5.dp, topEnd = 3.dp, bottomEnd = 3.dp)),
+                    .clip(RoundedCornerShape(topStart = 1.dp, bottomStart = 1.dp, topEnd = 1.5.dp, bottomEnd = 1.5.dp)),
             ) {
                 CoverTile(app, book, Modifier.fillMaxSize())
                 // Корешок: тень сгиба и блик переплёта у левого края.
@@ -295,14 +334,14 @@ internal fun StackBody(app: SlushalkaApp, books: List<Book>, eink: Boolean, modi
         val w = maxWidth
         val coverW = w * (1f - EDGE_SHARE)
         val coverH = coverW / COVER_RATIO
-        Box(Modifier.width(w).height(coverH + ribbonRoom(w))) {
+        Box(Modifier.width(w).height(markRoom(w) + coverH + BOOK_FOOT)) {
             val shift = w * 0.07f
             val bw = coverW - shift * 2
             val shown = books.take(3)
             shown.indices.reversed().forEach { i ->
                 Box(
                     Modifier
-                        .offset(x = shift * i, y = (coverH - bw / COVER_RATIO) - shift * i * 0.35f)
+                        .offset(x = shift * i, y = markRoom(w) + (coverH - bw / COVER_RATIO) - shift * i * 0.35f)
                         .width(bw)
                         .height(bw / COVER_RATIO)
                         .then(if (eink) Modifier.border(1.dp, Color.Black) else Modifier.drawBehind {
@@ -317,7 +356,7 @@ internal fun StackBody(app: SlushalkaApp, books: List<Book>, eink: Boolean, modi
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(bottom = ribbonRoom(w))
+                    .padding(bottom = BOOK_FOOT + 4.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color(0xFF7A4A22))
                     .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -528,23 +567,28 @@ private object WoodTile {
 }
 
 /** Доска под рядом книг: верхняя грань светлее, передняя темнее, тень вниз. */
+/**
+ * Доска полки в той же проекции, что книги: смотрим сверху, верх доски виден
+ * глубиной [SHELF_DEPTH] (у стенки темнее, к переднему краю светлее), ниже -
+ * передняя кромка и тень на следующий ряд.
+ */
 @Composable
 internal fun Plank(modifier: Modifier = Modifier) {
     Canvas(modifier.fillMaxWidth().height(PLANK_H)) {
-        val top = PLANK_TOP.toPx()
+        val top = SHELF_DEPTH.toPx()
         val front = 12.dp.toPx()
-        // Верх доски виден сверху: у задней стенки темнее, к переднему краю светлее.
         drawRect(
-            Brush.verticalGradient(listOf(Color(0xFF6E4A2E), Color(0xFF9C6C43), Color(0xFFB98652)), startY = 0f, endY = top),
+            Brush.verticalGradient(listOf(Color(0xFF5E3D25), Color(0xFF8E5F3B), Color(0xFFB27F4E)), startY = 0f, endY = top),
             size = Size(size.width, top),
         )
-        for (i in 0..2) {
-            val y = top * (0.35f + i * 0.22f)
-            drawLine(Color.Black.copy(alpha = 0.07f), Offset(0f, y), Offset(size.width, y + (i - 1) * 1.5f), strokeWidth = 1f)
+        // Волокна по верху доски.
+        for (i in 0..3) {
+            val y = top * (0.25f + i * 0.2f)
+            drawLine(Color.Black.copy(alpha = 0.07f), Offset(0f, y), Offset(size.width, y + (i - 1.5f) * 1.5f), strokeWidth = 1f)
         }
         // Передняя кромка.
         drawRect(
-            Brush.verticalGradient(listOf(Color(0xFF7A4E2F), Color(0xFF4A2C18)), startY = top, endY = top + front),
+            Brush.verticalGradient(listOf(Color(0xFF7E5131), Color(0xFF4A2C18)), startY = top, endY = top + front),
             topLeft = Offset(0f, top),
             size = Size(size.width, front),
         )
@@ -552,8 +596,8 @@ internal fun Plank(modifier: Modifier = Modifier) {
             val y = top + front * (0.3f + i * 0.22f)
             drawLine(Color.Black.copy(alpha = 0.10f), Offset(0f, y), Offset(size.width, y + (i - 1) * 2f), strokeWidth = 1f)
         }
-        drawLine(Color(0xFFE0AE78).copy(alpha = 0.7f), Offset(0f, top), Offset(size.width, top), strokeWidth = 1.4f)
-        // Тень доски вниз.
+        drawLine(Color(0xFFE6B47E).copy(alpha = 0.75f), Offset(0f, top), Offset(size.width, top), strokeWidth = 1.5f)
+        // Тень кромки вниз.
         drawRect(
             Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = top + front, endY = size.height),
             topLeft = Offset(0f, top + front),
@@ -562,33 +606,36 @@ internal fun Plank(modifier: Modifier = Modifier) {
     }
 }
 
-/** Глубина верха доски: столько её видно сверху. */
-private val PLANK_TOP = 14.dp
-private val PLANK_H = 36.dp
-
-/** Насколько книга отстоит от задней стенки: столько верха доски за ней, остальное - перед ней. */
-private val STAND_IN = 5.dp
+/** Глубина верха доски на экране. */
+private val SHELF_DEPTH = 26.dp
+private val PLANK_H = 48.dp
 
 /**
- * Ряд книг на доске. Книги стоят нижним краем НА верхе доски, отступив от
- * стенки на [STAND_IN]: перед ними видна полоса доски - так книга стоит, а не
- * висит перед кромкой (раньше низ обложек приходился на переднюю кромку, и
- * книги «сползали»). [foot] - сколько под низом книги в её клетке (ленточка,
- * тень). Над доской задняя стенка темнеет - глубина шкафа.
+ * Насколько книга отступает от переднего края: стоит в глубине полки, перед
+ * ней видна доска (владелец: «книги утоплены в полку, как в реальности»).
+ */
+private val RECESS = 8.dp
+
+/**
+ * Ряд книг на полке. Книги стоят основанием на верху доски, отступив от
+ * переднего края на [RECESS]; их толщина уходит вглубь вверх-вправо - туда
+ * же, куда уходит верх доски, одна проекция на всё. [foot] - сколько под
+ * низом книги в её клетке (тень). Над доской темнеет задняя стенка.
  */
 @Composable
 internal fun WoodRow(foot: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val below = PLANK_H - STAND_IN - foot
+    // Верх доски выше низа книг на (глубина - отступ); низ доски ниже низа клетки на столько:
+    val below = PLANK_H - (SHELF_DEPTH - RECESS) - foot
     Box(
         modifier
             .fillMaxWidth()
-            .padding(bottom = below.coerceAtLeast(0.dp) + 4.dp)
+            .padding(bottom = below.coerceAtLeast(0.dp) + 2.dp)
             .drawBehind {
-                val shelfTop = size.height - foot.toPx() - STAND_IN.toPx()
+                val shelfTop = size.height - foot.toPx() - (SHELF_DEPTH - RECESS).toPx()
                 drawRect(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.38f)), startY = shelfTop - 56.dp.toPx(), endY = shelfTop),
-                    topLeft = Offset(0f, shelfTop - 56.dp.toPx()),
-                    size = Size(size.width, 56.dp.toPx()),
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)), startY = shelfTop - 64.dp.toPx(), endY = shelfTop),
+                    topLeft = Offset(0f, shelfTop - 64.dp.toPx()),
+                    size = Size(size.width, 64.dp.toPx()),
                 )
             },
     ) {
@@ -727,7 +774,11 @@ private fun <T> remember(a: Any?, b: Any?, calc: () -> T): T = androidx.compose.
 internal val SPINE_H = 150.dp
 
 /** Место над корешком под торчащую закладку. */
-private val SPINE_TOP = 10.dp
+private val SPINE_TOP = 18.dp
+
+/** Глубина книги корешком: столько вправо и вверх уходит её верх. */
+private val SPINE_DX = 8.dp
+private val SPINE_DY = 7.dp
 
 /** Место под корешком: тень на доске. */
 internal val SPINE_FOOT = 6.dp
@@ -795,7 +846,7 @@ internal fun SpineBook(
     val base = spineColor(app, book)
     val dark = base.luminance() < 0.42f
     val ink = if (dark) Color(0xFFF3E9D6) else Color(0xFF231A12)
-    val reading = progress.started && !progress.done
+    val reading = progress.started && !progress.done && marksOn(app)
     Box(
         modifier
             .width(w)
@@ -806,17 +857,34 @@ internal fun SpineBook(
         Canvas(Modifier.fillMaxSize()) {
             val bottom = size.height - SPINE_FOOT.toPx()
             val top = bottom - h.toPx()
-            // Закладка торчит сверху - книга начата.
-            if (reading) {
-                val bw = 5.dp.toPx()
-                val bx = size.width * 0.6f - bw / 2
-                drawRect(Color(0xFFEDE3CC), topLeft = Offset(bx, top - 8.dp.toPx()), size = Size(bw, 12.dp.toPx()))
-                drawRect(Color(0xFFB3362C), topLeft = Offset(bx, top - 8.dp.toPx()), size = Size(bw, 2.dp.toPx()))
+            val sw = size.width
+            // Книга уходит вглубь вверх-вправо - в той же проекции, что доска:
+            // сверху видны страницы, справа - крышка (её закрывает соседняя книга,
+            // видна только над низкой соседкой).
+            val dx = SPINE_DX.toPx()
+            val dy = SPINE_DY.toPx()
+            val cover = androidx.compose.ui.graphics.lerp(base, Color.Black, 0.25f)
+            val sideFace = Path().apply {
+                moveTo(sw, top)
+                lineTo(sw + dx, top - dy)
+                lineTo(sw + dx, bottom - dy)
+                lineTo(sw, bottom)
+                close()
             }
+            drawPath(sideFace, cover)
+            // Тень на доске под книгой и вглубь.
+            val shade = Path().apply {
+                moveTo(0f, bottom)
+                lineTo(dx, bottom - dy)
+                lineTo(sw + dx + 2.dp.toPx(), bottom - dy)
+                lineTo(sw + 2.dp.toPx(), bottom + 1.5.dp.toPx())
+                close()
+            }
+            drawPath(shade, Color.Black.copy(alpha = 0.35f))
             // Сам корешок.
-            drawRoundRect(base, topLeft = Offset(0f, top), size = Size(size.width, h.toPx()), cornerRadius = CornerRadius(1.5.dp.toPx()))
+            drawRect(base, topLeft = Offset(0f, top), size = Size(sw, h.toPx()))
             // Объём: корешок скруглён - края в тени, блик левее середины.
-            drawRoundRect(
+            drawRect(
                 Brush.horizontalGradient(
                     0f to Color.Black.copy(alpha = 0.42f),
                     0.16f to Color.Black.copy(alpha = 0.08f),
@@ -826,61 +894,103 @@ internal fun SpineBook(
                     1f to Color.Black.copy(alpha = 0.45f),
                 ),
                 topLeft = Offset(0f, top),
-                size = Size(size.width, h.toPx()),
-                cornerRadius = CornerRadius(1.5.dp.toPx()),
+                size = Size(sw, h.toPx()),
             )
             // Полосы тиснения сверху и снизу.
             val band = if (dark) Color(0xFFD9B66A).copy(alpha = 0.7f) else Color(0xFF4A3520).copy(alpha = 0.5f)
             val hp = h.toPx()
             listOf(top + hp * 0.06f, top + hp * 0.08f, bottom - hp * 0.08f, bottom - hp * 0.06f).forEach { y ->
-                drawLine(band, Offset(2f, y), Offset(size.width - 2f, y), strokeWidth = 1.1.dp.toPx())
+                drawLine(band, Offset(2f, y), Offset(sw - 2f, y), strokeWidth = 1.1.dp.toPx())
             }
-            // Тень на доске - книга стоит, а не висит.
-            drawRect(
-                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = bottom, endY = size.height),
-                topLeft = Offset(-1f, bottom),
-                size = Size(size.width + 2f, size.height - bottom),
-            )
+            // Верх книги: страницы между крышками.
+            val headFace = Path().apply {
+                moveTo(0f, top)
+                lineTo(dx, top - dy)
+                lineTo(sw + dx, top - dy)
+                lineTo(sw, top)
+                close()
+            }
+            drawPath(headFace, Brush.verticalGradient(listOf(Color(0xFFEFE6D4), Color(0xFFCDBEA2)), startY = top, endY = top - dy))
+            val step = 1.3.dp.toPx()
+            val lines = (dy / step).toInt()
+            for (i in 1 until lines) {
+                val f = i / lines.toFloat()
+                drawLine(Color.Black.copy(alpha = 0.06f), Offset(dx * f + 1.5f, top - dy * f), Offset(sw + dx * f - 1.5f, top - dy * f), strokeWidth = 0.7f)
+            }
+            // Крышки по краям верха - цветом переплёта.
+            drawLine(cover, Offset(0f, top), Offset(dx, top - dy), strokeWidth = 1.6.dp.toPx())
+            drawLine(cover, Offset(sw, top), Offset(sw + dx, top - dy), strokeWidth = 1.6.dp.toPx())
+            drawLine(Color.Black.copy(alpha = 0.3f), Offset(0f, top), Offset(sw, top), strokeWidth = 1f)
+            // Закладка торчит из страниц сверху - книга начата.
+            if (reading) {
+                val f = 0.5f
+                val bx = sw * 0.55f + dx * f
+                val by = top - dy * f
+                val bw = 4.dp.toPx()
+                val tip = (by - 8.dp.toPx()).coerceAtLeast(1f)
+                val tab = Path().apply {
+                    moveTo(bx - bw / 2, by + 1f)
+                    lineTo(bx - bw / 2, tip + 1.5.dp.toPx())
+                    quadraticTo(bx - bw / 2, tip, bx, tip)
+                    quadraticTo(bx + bw / 2, tip, bx + bw / 2, tip + 1.5.dp.toPx())
+                    lineTo(bx + bw / 2, by + 1f)
+                    close()
+                }
+                drawPath(tab, Color(0xFFB3362C))
+            }
         }
-        // Название и фамилия - снизу вверх, между полосами.
+        // Название и фамилия - снизу вверх, двумя строками (29.11.2026: «помельче
+        // и двумя строками, чтобы влезало всё»). Кегль подбирается по корешку:
+        // самый крупный, при котором и название, и фамилия влезают целиком.
         val title = shownTitle(book.title)
-        val surname = book.author.trim().split(' ').lastOrNull()?.takeIf { it.isNotBlank() && it.length < 24 }
-        // Две строки, когда корешок позволяет: название и фамилия целиком.
-        val lines = if (w >= 26.dp) 2 else 1
-        val size = when {
-            w < 22.dp -> 10.sp
-            w < 40.dp -> 11.sp
-            else -> 12.5.sp
+        val surname = book.author.trim().split(' ').lastOrNull()?.takeIf { it.isNotBlank() && it.length < 28 }
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val fit = androidx.compose.runtime.remember(title, surname, w, h) {
+            val lenPx = with(density) { (h * 0.80f).roundToPx() }
+            val thickPx = with(density) { (w - 3.dp).toPx() }
+            val lines = if (surname != null) 2 else 1
+            listOf(10.5f, 10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6.5f).firstOrNull { sz ->
+                val st = androidx.compose.ui.text.TextStyle(
+                    fontSize = sz.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold,
+                )
+                val tw = measurer.measure(title, st, softWrap = false, maxLines = 1).size.width
+                val aw = surname?.let { measurer.measure(it, st.copy(fontSize = (sz * 0.88f).sp, fontWeight = FontWeight.Normal), softWrap = false, maxLines = 1).size.width } ?: 0
+                val lineH = with(density) { (sz * 1.08f).sp.toPx() }
+                tw <= lenPx && aw <= lenPx && lineH * lines <= thickPx
+            } ?: 6.5f
         }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = SPINE_FOOT + h * 0.11f)
+                .padding(bottom = SPINE_FOOT + h * 0.10f)
                 .width(w)
-                .height(h * 0.78f),
+                .height(h * 0.80f),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                androidx.compose.ui.text.buildAnnotatedString {
-                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold))
-                    append(title)
-                    pop()
-                    if (surname != null) {
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = size * 0.82f, color = ink.copy(alpha = 0.75f)))
-                        append(if (lines > 1) "\n" else "   ")
-                        append(surname)
-                        pop()
-                    }
-                },
-                color = ink,
-                fontSize = size,
-                lineHeight = size * 1.1f,
-                maxLines = lines,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                modifier = Modifier.upward(),
-            )
+            Column(Modifier.upward(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    title,
+                    color = ink,
+                    fontSize = fit.sp,
+                    lineHeight = (fit * 1.08f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (surname != null) {
+                    Text(
+                        surname,
+                        color = ink.copy(alpha = 0.8f),
+                        fontSize = (fit * 0.88f).sp,
+                        lineHeight = (fit * 1.0f).sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         if (audio && w >= 19.dp) {
             Icon(
@@ -963,7 +1073,7 @@ internal fun SpineGrid(
                         WoodLabel(head.title, head.note.takeIf { it.isNotBlank() }, null)
                     } else {
                         WoodRow(SPINE_FOOT) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.Bottom) {
                                 row.forEach { c -> cellView(c, Modifier) }
                             }
                         }
