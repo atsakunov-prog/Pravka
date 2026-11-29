@@ -44,12 +44,13 @@ internal enum class Decor {
  * Рост вещи в долях книги (книга - сантиметров 21) и самая широкая её
  * картинка (ширина к высоте). 30.11.2026 владелец: «сделать их соразмерными
  * книгам: шахматная фигура небольшая, а ваза большая» - рост по живому
- * масштабу: конь 8 см, Бенчи 5, гранат 9, ваза и ханукия - почти в рост книги,
+ * масштабу: конь 8 см, Бенчи 5, гранат 9, ханукия - почти в рост книги; потом
+ * (по скрину): очки убраны, кактус и принтер крупнее, ваза мельче;
  * гитара и сноуборд - модельки чуть ниже книги.
  */
 private fun decorShape(kind: Decor): Pair<Float, Float> = when (kind) {
-    Decor.VASE -> 0.78f to 0.76f
-    Decor.PLANT -> 0.50f to 0.72f
+    Decor.VASE -> 0.60f to 0.76f
+    Decor.PLANT -> 0.66f to 0.72f
     Decor.GLASSES -> 0.30f to 2.18f
     Decor.LEGO -> 0.46f to 0.87f
     Decor.OWL -> 0.34f to 0.76f
@@ -65,7 +66,7 @@ private fun decorShape(kind: Decor): Pair<Float, Float> = when (kind) {
     Decor.SNOWBOARD -> 0.92f to 0.33f
     Decor.GUITAR -> 0.92f to 0.36f
     Decor.ROBOT -> 0.60f to 0.87f
-    Decor.PRINTER -> 0.62f to 1.02f
+    Decor.PRINTER -> 0.84f to 1.02f
     Decor.BENCHY -> 0.24f to 0.71f
     Decor.BIKE -> 0.52f to 1.42f
     Decor.POMEGRANATE -> 0.42f to 0.87f

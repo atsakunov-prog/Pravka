@@ -34,6 +34,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.positionInWindow
@@ -57,6 +65,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -208,6 +217,10 @@ internal fun BookBody(
         // Корешок и крышки - средним цветом обложки, чуть темнее; поверх - ткань или кожа.
         val spine = spineColor(app, book)
         val binding = rememberBinding(book)
+        // Корешок по обложке (у старых изданий в коже - цвет переплёта).
+        val sArt = rememberSpineArt(app, book).takeIf { binding?.leather != true }
+        val artTex = androidx.compose.runtime.remember(sArt) { sArt?.let { PerspTex(it.v) } }
+        val classic = binding?.leather == true
         val pagesTex = rememberTex("book_pages", seed / 3)
         val cam = rememberShelfCam()
         // Где книга в окне - читается при рисовании: прокрутка перерисовывает,
@@ -287,18 +300,25 @@ internal fun BookBody(
                     }
                 }
                 val boardC = androidx.compose.ui.graphics.lerp(spine, Color.Black, 0.35f)
-                // Корешок сбоку - когда книга правее глаза.
+                // Корешок сбоку - когда книга правее глаза. Он одно целое с полосой
+                // корешка на лицевой стороне (скруглённый корешок заворачивает):
+                // тень только вглубь, к лицу - без тёмного шва (30.11.2026: «корешки
+                // у толстых книг выглядят сдвоенными»).
                 if (leftSeen) {
                     val face = quad(btl, ftl, fbl, bbl)
-                    drawPath(face, spine)
-                    binding?.let { drawPath(face, it.tex.brush) }
+                    val at = artTex
+                    if (at != null && at.map(0f, 0f, at.width.toFloat(), at.height.toFloat(), btl, ftl, fbl, bbl)) drawPath(face, at.brush)
+                    else drawPath(face, spine)
+                    binding?.let { drawPath(face, it.tex.brush, alpha = if (it.leather) 1f else 0.45f) }
                     drawPath(face, Brush.horizontalGradient(
-                        listOf(Color.Black.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.25f)),
+                        listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.10f), Color.Transparent),
                         startX = btl.x, endX = xl,
                     ))
-                    val band = Color(0xFFD9B66A).copy(alpha = 0.45f)
-                    for (k in listOf(0.07f, 0.09f, 0.91f, 0.93f)) {
-                        drawLine(band, lerpO(btl, bbl, k), lerpO(ftl, fbl, k), strokeWidth = 1.dp.toPx())
+                    if (classic) {
+                        val band = Color(0xFFD9B66A).copy(alpha = 0.45f)
+                        for (k in listOf(0.07f, 0.09f, 0.91f, 0.93f)) {
+                            drawLine(band, lerpO(btl, bbl, k), lerpO(ftl, fbl, k), strokeWidth = 1.dp.toPx())
+                        }
                     }
                 }
                 // Срез страниц справа - когда книга левее глаза: листы картинкой,
@@ -375,18 +395,33 @@ internal fun BookBody(
                     .offset(x = x0, y = yTop)
                     .width(bandW)
                     .height(coverH)
-                    .clip(RoundedCornerShape(topStart = 1.5.dp, bottomStart = 1.5.dp))
+                    // Углы чуть скруглены и сбиты: идеально прямых у книг не бывает.
+                    .clip(RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp))
                     .drawBehind {
-                        drawRect(spine)
-                        binding?.let { drawRect(it.tex.brush) }
+                        val a = sArt
+                        if (a != null) {
+                            drawImage(
+                                a.v,
+                                srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                                srcSize = androidx.compose.ui.unit.IntSize(a.v.width, a.v.height),
+                                dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                            )
+                        } else {
+                            drawRect(spine)
+                        }
+                        binding?.let { drawRect(it.tex.brush, alpha = if (it.leather) 1f else 0.45f) }
+                        // Продолжение бокового корешка: слева светлее, к шарниру - тень.
                         drawRect(
                             Brush.horizontalGradient(
-                                listOf(Color.Black.copy(alpha = 0.40f), Color.White.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.30f)),
+                                listOf(Color.Black.copy(alpha = 0.14f), Color.White.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.32f)),
                             )
                         )
-                        val band = Color(0xFFD9B66A).copy(alpha = 0.45f)
-                        for (k in listOf(0.07f, 0.09f, 0.91f, 0.93f)) {
-                            drawLine(band, Offset(0f, size.height * k), Offset(size.width, size.height * k), strokeWidth = 1.dp.toPx())
+                        if (classic) {
+                            val band = Color(0xFFD9B66A).copy(alpha = 0.45f)
+                            for (k in listOf(0.07f, 0.09f, 0.91f, 0.93f)) {
+                                drawLine(band, Offset(0f, size.height * k), Offset(size.width, size.height * k), strokeWidth = 1.dp.toPx())
+                            }
                         }
                     },
             )
@@ -395,7 +430,7 @@ internal fun BookBody(
                     .offset(x = x0 + bandW, y = yTop)
                     .width(coverW)
                     .height(coverH)
-                    .clip(RoundedCornerShape(topEnd = 1.5.dp, bottomEnd = 1.5.dp)),
+                    .clip(RoundedCornerShape(topEnd = 5.dp, bottomEnd = 4.dp, topStart = 1.dp, bottomStart = 1.dp)),
             ) {
                 BookCover(app, book, cover, aspect)
                 // Канавка шарнира у корешка - тенью, картинку не закрывает.
@@ -468,6 +503,34 @@ private fun BookCover(app: SlushalkaApp, book: Book, bmp: android.graphics.Bitma
     }
 }
 
+/**
+ * Кегль и число строк названия на корешке размером [w] x [h]: самый крупный,
+ * при котором влезает строкой; иначе - в две; иначе мельчайший с многоточием.
+ */
+internal fun fitSpineTitle(
+    m: androidx.compose.ui.text.TextMeasurer,
+    d: androidx.compose.ui.unit.Density,
+    text: String,
+    w: Dp,
+    h: Dp,
+): Pair<Float, Int> {
+    val wp = with(d) { w.roundToPx() }
+    val hp = with(d) { h.toPx() }
+    val sizes = listOf(10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6.5f, 6f)
+    fun st(sz: Float) = androidx.compose.ui.text.TextStyle(
+        fontSize = sz.sp, lineHeight = (sz * 1.05f).sp,
+        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold,
+    )
+    fun lh(sz: Float) = with(d) { (sz * 1.05f).sp.toPx() }
+    sizes.firstOrNull { sz -> lh(sz) <= hp * 0.92f && m.measure(text, st(sz), softWrap = false, maxLines = 1).size.width <= wp }
+        ?.let { return it to 1 }
+    sizes.firstOrNull { sz ->
+        lh(sz) * 2 <= hp * 0.96f &&
+            !m.measure(text, st(sz), maxLines = 2, constraints = androidx.compose.ui.unit.Constraints(maxWidth = wp)).hasVisualOverflow
+    }?.let { return it to 2 }
+    return (sizes.firstOrNull { lh(it) <= hp * 0.92f } ?: 6f) to 1
+}
+
 /** Сколько книг серии лежит в стопке на полке; сколько их всего - на бирке. */
 private const val PILE_MAX = 7
 
@@ -484,6 +547,8 @@ private class Lying(
     val spine: Color,
     val binding: Binding?,
     val cover: PerspTex?,
+    /** Корешок по обложке; null - у старых изданий в коже или пока обложка не пришла. */
+    val art: SpineArt?,
 )
 
 /**
@@ -516,7 +581,9 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                 val room = (frontMax - len) / 2
                 val dx = room + room * ((((seed / 7) % 21) - 10) / 10f) * 0.8f
                 val coverTex = androidx.compose.runtime.remember(bmp) { bmp?.let { PerspTex(it.asImageBitmap()) } }
-                Lying(b, len, depth, thick, dx, spineColor(app, b), rememberBinding(b), coverTex)
+                val binding = rememberBinding(b)
+                val art = rememberSpineArt(app, b).takeIf { binding?.leather != true }
+                Lying(b, len, depth, thick, dx, spineColor(app, b), binding, coverTex, art)
             }
         }
         // Стопка не выше самой высокой книги на полке.
@@ -612,11 +679,27 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                     }
                 }
                 // Корешки спереди - ближе всего к глазу, их ничто не закрывает.
+                // Цвета - с обложки (голова книги слева), углы чуть скруглены.
                 for (b in px) {
                     val tl = Offset(b.xl, b.yt)
                     val sz = Size(b.xr - b.xl, b.yb - b.yt)
-                    drawRect(b.l.spine, topLeft = tl, size = sz)
-                    b.l.binding?.let { drawRect(it.tex.brush, topLeft = tl, size = sz) }
+                    val r = 2.5.dp.toPx().coerceAtMost(sz.height / 3)
+                    val clip = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(b.xl, b.yt, b.xr, b.yb, CornerRadius(r, r))) }
+                    clipPath(clip) {
+                    val a = b.l.art
+                    if (a != null) {
+                        drawImage(
+                            a.h,
+                            srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                            srcSize = androidx.compose.ui.unit.IntSize(a.h.width, a.h.height),
+                            dstOffset = androidx.compose.ui.unit.IntOffset(b.xl.toInt(), b.yt.toInt()),
+                            dstSize = androidx.compose.ui.unit.IntSize(sz.width.toInt().coerceAtLeast(1), sz.height.toInt().coerceAtLeast(1)),
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                        )
+                    } else {
+                        drawRect(b.l.spine, topLeft = tl, size = sz)
+                    }
+                    b.l.binding?.let { drawRect(it.tex.brush, topLeft = tl, size = sz, alpha = if (it.leather) 1f else 0.45f) }
                     // Корешок скруглён: верх и низ в тени, блик выше середины.
                     drawRect(
                         Brush.verticalGradient(
@@ -629,35 +712,51 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                         topLeft = tl,
                         size = sz,
                     )
-                    val dark = b.l.spine.luminance() < 0.42f
-                    val band = if (dark) Color(0xFFD9B66A).copy(alpha = 0.7f) else Color(0xFF4A3520).copy(alpha = 0.5f)
-                    val len = b.xr - b.xl
-                    for (k in listOf(0.05f, 0.07f, 0.93f, 0.95f)) {
-                        val x = b.xl + len * k
-                        drawLine(band, Offset(x, b.yt + 1.5f), Offset(x, b.yb - 1.5f), strokeWidth = 1.dp.toPx())
+                    }
+                    if (b.l.binding?.leather == true) {
+                        val dark = b.l.spine.luminance() < 0.42f
+                        val band = if (dark) Color(0xFFD9B66A).copy(alpha = 0.7f) else Color(0xFF4A3520).copy(alpha = 0.5f)
+                        val len = b.xr - b.xl
+                        for (k in listOf(0.05f, 0.07f, 0.93f, 0.95f)) {
+                            val x = b.xl + len * k
+                            drawLine(band, Offset(x, b.yt + 1.5f), Offset(x, b.yb - 1.5f), strokeWidth = 1.dp.toPx())
+                        }
                     }
                 }
             }
-            // Названия на корешках - строкой, кегль по толщине.
+            // Названия на корешках - целиком (30.11.2026: «надо умещать название
+            // хотя бы»): кегль по толщине и длине, не влезает строкой - в две.
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val density = androidx.compose.ui.platform.LocalDensity.current
             pile.forEachIndexed { i, l ->
-                if (l.thick >= 9.dp) {
-                    val dark = l.spine.luminance() < 0.42f
+                if (l.thick >= 8.dp) {
+                    val title = shownTitle(l.book.title)
+                    val boxW = l.len * 0.86f
+                    val fit = androidx.compose.runtime.remember(title, boxW, l.thick) { fitSpineTitle(measurer, density, title, boxW, l.thick) }
+                    val ink = l.art?.ink ?: if (l.spine.luminance() < 0.42f) Color(0xFFF3E9D6) else Color(0xFF231A12)
                     Box(
                         Modifier
-                            .offset(x = l.dx + l.len * 0.11f, y = tops[i].dp)
-                            .width(l.len * 0.78f)
+                            .offset(x = l.dx + l.len * 0.07f, y = tops[i].dp)
+                            .width(boxW)
                             .height(l.thick),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             shownTitle(l.book.title),
-                            color = if (dark) Color(0xFFF3E9D6) else Color(0xFF231A12),
-                            fontSize = (l.thick.value * 0.42f).coerceIn(6f, 9f).sp,
-                            lineHeight = (l.thick.value * 0.5f).coerceIn(6.5f, 11f).sp,
+                            color = ink,
+                            fontSize = fit.first.sp,
+                            lineHeight = (fit.first * 1.05f).sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                            maxLines = 1,
+                            maxLines = fit.second,
+                            softWrap = fit.second > 1,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             overflow = TextOverflow.Ellipsis,
+                            style = androidx.compose.ui.text.TextStyle(
+                                shadow = androidx.compose.ui.graphics.Shadow(
+                                    color = (if (ink.luminance() > 0.5f) Color.Black else Color.White).copy(alpha = 0.55f), blurRadius = 3f,
+                                ),
+                            ),
                         )
                     }
                 }
@@ -695,7 +794,11 @@ internal fun NowList(
     audio: (Book) -> Boolean,
     eink: Boolean,
     onCard: (Book) -> Unit,
-    onContinue: (Book) -> Unit,
+    /** Читать и слушать - обе кнопки справа (30.11.2026: «не только читать, но и слушать»). */
+    onRead: (Book) -> Unit,
+    onListen: (Book) -> Unit,
+    canRead: (Book) -> Boolean,
+    canListen: (Book) -> Boolean,
     onLong: (Book) -> Unit,
     onMoreNow: () -> Unit,
     onLater: () -> Unit,
@@ -759,20 +862,12 @@ internal fun NowList(
                     Text(line, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1)
                 }
                 Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .border(BorderStroke(1.4.dp, c.primary), CircleShape)
-                        .clickable { onContinue(b) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (reading) Glyphs.AutoStories else androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                        contentDescription = if (reading) "Читать дальше" else "Слушать дальше",
-                        tint = c.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
+                // Чем занимался последним - залито, второе - контуром.
+                val canR = canRead(b)
+                val canL = canListen(b)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (canR) NowAction(Glyphs.AutoStories, "читать", filled = reading || !canL) { onRead(b) }
+                    if (canL) NowAction(androidx.compose.material.icons.Icons.Filled.PlayArrow, "слушать", filled = !reading || !canR) { onListen(b) }
                 }
             }
         }
@@ -837,15 +932,125 @@ internal val PaperOnWood: ColorScheme = lightColorScheme(
  * плиткой. Раньше волокна рисовались линиями и смотрелись обоями (владелец:
  * «дерево должно быть чуть более настоящим, со сколами, изменениями»).
  */
+/**
+ * Что прокрутили списки внутри - и вниз, и любой ряд вбок: по этому сдвигу
+ * едут стенка шкафа и доски (30.11.2026, владелец: «листаю вниз - едет
+ * бэкграунд, листаю вбок - едет бэкграунд всех полок, это же единый шкаф,
+ * и сама полка»). Ничего не забирает себе - только запоминает.
+ */
+internal class ScrollPan : NestedScrollConnection {
+    var x by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var y by androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        x += consumed.x
+        y += consumed.y
+        return Offset.Zero
+    }
+}
+
+/**
+ * Свет над шкафом - люстра (30.11.2026, владелец: «добавил бы засветку
+ * откуда-то, как люстру»): тёплое пятно сверху посередине, вниз и к краям -
+ * сумрак. Позади книг - сильнее, поверх всего - чуть-чуть, чтобы свет падал и
+ * на обложки, а углы экрана уходили в тень.
+ */
+private fun DrawScope.lampBehind() {
+    val w = size.width
+    val h = size.height
+    drawRect(
+        Brush.radialGradient(
+            0f to Color(0xFFFFD39A).copy(alpha = 0.26f),
+            0.45f to Color(0xFFFFB866).copy(alpha = 0.10f),
+            1f to Color.Transparent,
+            center = Offset(w * 0.5f, -h * 0.04f),
+            radius = maxOf(w, h) * 0.85f,
+        )
+    )
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)), startY = h * 0.45f, endY = h))
+}
+
+private fun DrawScope.lampOver() {
+    val w = size.width
+    val h = size.height
+    drawRect(
+        Brush.radialGradient(
+            0f to Color(0xFFFFE2B8).copy(alpha = 0.07f),
+            0.5f to Color.Transparent,
+            center = Offset(w * 0.5f, 0f),
+            radius = maxOf(w, h) * 0.7f,
+        )
+    )
+    drawRect(
+        Brush.radialGradient(
+            0.55f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.30f),
+            center = Offset(w * 0.5f, h * 0.30f),
+            radius = maxOf(w, h) * 0.9f,
+        )
+    )
+}
+
 @Composable
 internal fun Modifier.woodBackground(): Modifier {
     // Доски ореха шириной сантиметров по восемь: картинка чуть мельче своих пикселей.
     val wall = rememberTexNamed("wood_wall")
-    androidx.compose.runtime.remember(wall) { wall?.tile(0.75f, 0f, 0f) }
+    val pan = androidx.compose.runtime.remember { ScrollPan() }
+    return this
+        .nestedScroll(pan)
+        .drawBehind {
+            if (wall != null) {
+                // Стенка едет вместе с прокруткой - она часть шкафа, а не обои за экраном.
+                wall.tile(0.75f, pan.x, pan.y)
+                drawRect(wall.brush)
+            } else {
+                drawRect(Color(0xFF3A2416))
+            }
+            lampBehind()
+        }
+        .drawWithContent {
+            drawContent()
+            lampOver()
+        }
+}
+
+/**
+ * Верх шкафа над полками - вместо чёрной панели (30.11.2026, владелец: «верх,
+ * где написано "Слушалка", чёрный - выглядит не очень»): карниз из той же
+ * стенки ореха, темнее, снизу - дубовая кромка и тень на полки.
+ */
+@Composable
+internal fun Modifier.woodCrown(): Modifier {
+    val wall = rememberTexNamed("wood_wall")
+    val edge = rememberTex("wood_plank", 7)
     return this.drawBehind {
-        if (wall != null) drawRect(wall.brush) else drawRect(Color(0xFF3A2416))
-        // Свет сверху, в глубине шкафа темнее.
-        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.Transparent, Color.Black.copy(alpha = 0.22f))))
+        if (wall != null) {
+            wall.tile(0.75f, 0f, 0f)
+            drawRect(wall.brush)
+        } else {
+            drawRect(Color(0xFF2E1D12))
+        }
+        drawRect(Color.Black.copy(alpha = 0.36f))
+        drawRect(Brush.verticalGradient(listOf(Color(0xFFFFD39A).copy(alpha = 0.07f), Color.Transparent)))
+        val k = 7.dp.toPx()
+        val y0 = size.height - k
+        if (edge != null) {
+            translate(0f, y0) {
+                edge.tile(1f, 0f, -60f)
+                drawRect(edge.brush, size = Size(size.width, k))
+            }
+        }
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.45f)), startY = y0, endY = size.height),
+            topLeft = Offset(0f, y0),
+            size = Size(size.width, k),
+        )
+        drawLine(Color(0xFFE8B983).copy(alpha = 0.5f), Offset(0f, y0), Offset(size.width, y0), strokeWidth = 1.2f)
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = size.height, endY = size.height + 14.dp.toPx()),
+            topLeft = Offset(0f, size.height),
+            size = Size(size.width, 14.dp.toPx()),
+        )
     }
 }
 
@@ -872,11 +1077,14 @@ internal fun WoodRow(foot: Dp, modifier: Modifier = Modifier, seed: Int = 0, con
     val board = rememberTex("wood_plank", seed)
     val edge = rememberTex("wood_plank", seed)
     val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+    // Доска едет вместе со своими книгами, когда ряд листают вбок (30.11.2026,
+    // владелец: «и сама полка - все отметины»).
+    val pan = androidx.compose.runtime.remember { ScrollPan() }
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().onGloballyPositioned { origin.value = it.positionInWindow() }) {
-            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, front = false) }
+        Box(Modifier.fillMaxWidth().nestedScroll(pan).onGloballyPositioned { origin.value = it.positionInWindow() }) {
+            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = false) }
             content()
-            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, front = true) }
+            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = true) }
         }
         Spacer(Modifier.height(SHELF_SPACE))
     }
@@ -895,6 +1103,7 @@ private fun DrawScope.shelf(
     board: PerspTex?,
     edge: PerspTex?,
     seed: Int,
+    panX: Float,
     front: Boolean,
 ) {
     val vy = cam.vp.y
@@ -926,7 +1135,7 @@ private fun DrawScope.shelf(
         val bl = Offset(bx(left), l(yFar))
         val br = Offset(bx(right), l(yFar))
         val path = quad(bl, br, fr, fl)
-        if (board != null && board.map(ox, 0f, ox + (right - left), depth, bl, br, fr, fl)) {
+        if (board != null && board.map(ox - panX, 0f, ox - panX + (right - left), depth, bl, br, fr, fl)) {
             drawPath(path, board.brush)
         } else {
             drawPath(path, Color(0xFF7A5232))
@@ -957,7 +1166,7 @@ private fun DrawScope.shelf(
     // Кромка - та же доска; текстура привязана к кромке и не плывёт при прокрутке.
     translate(0f, f0) {
         if (edge != null) {
-            edge.tile(1f, -ox, -(abs(seed) % 300).toFloat() - 140f)
+            edge.tile(1f, -ox + panX, -(abs(seed) % 300).toFloat() - 140f)
             drawRect(edge.brush, size = Size(w, face))
         } else {
             drawRect(Color(0xFF6A4528), size = Size(w, face))
@@ -970,25 +1179,31 @@ private fun DrawScope.shelf(
             r = (r * 1103515245 + 12345) and 0x7fffffff
             return r
         }
-        var x = (next() % 90).toFloat()
-        while (x < w) {
+        // Узор сколов повторяется через PERIOD и едет вместе с доской.
+        val period = 3000f
+        var x0 = (next() % 90).toFloat()
+        while (x0 < period) {
             val kind = next() % 5
             val cw = (3 + next() % 9).dp.toPx() * 0.6f
             val chh = (2 + next() % 4).dp.toPx() * 0.6f
-            when (kind) {
+            val r1 = (next() % 30) / 100f
+            val r2 = (next() % 40) / 100f
+            var x = (x0 + panX) % period
+            if (x < 0f) x += period
+            if (x < w + 20f) when (kind) {
                 0, 1 -> {
                     drawPath(Path().apply {
-                        moveTo(x, -0.5f); lineTo(x + cw, -0.5f); lineTo(x + cw * (0.4f + (next() % 30) / 100f), chh); close()
+                        moveTo(x, -0.5f); lineTo(x + cw, -0.5f); lineTo(x + cw * (0.4f + r1), chh); close()
                     }, Color(0xFFCFA06C).copy(alpha = 0.75f))
                     drawLine(Color.Black.copy(alpha = 0.35f), Offset(x + cw * 0.5f, chh), Offset(x + cw, 0f), strokeWidth = 0.8f)
                 }
-                2 -> drawOval(Color.Black.copy(alpha = 0.25f), topLeft = Offset(x, face * (0.3f + (next() % 40) / 100f)), size = Size(cw, chh * 0.7f))
+                2 -> drawOval(Color.Black.copy(alpha = 0.25f), topLeft = Offset(x, face * (0.3f + r2)), size = Size(cw, chh * 0.7f))
                 3 -> drawPath(Path().apply {
                     moveTo(x, face); lineTo(x + cw, face); lineTo(x + cw * 0.5f, face - chh); close()
                 }, Color(0xFFB98A58).copy(alpha = 0.7f))
                 else -> Unit
             }
-            x += (50 + next() % 160).dp.toPx() * 0.5f
+            x0 += (50 + next() % 160).dp.toPx() * 0.5f
         }
     }
     var shadowFrom = l(yFb)
@@ -1009,6 +1224,110 @@ private fun DrawScope.shelf(
         topLeft = Offset(0f, shadowFrom),
         size = Size(w, 10.dp.toPx()),
     )
+}
+
+/** Цвета витрины за стеклом: тёмные буквы на светлом дубе. */
+internal val GlassScheme: ColorScheme = lightColorScheme(
+    primary = Color(0xFF6B3A12),
+    onPrimary = Color(0xFFFFF4E4),
+    surface = Color(0xFFD9BE9A),
+    onSurface = Color(0xFF26170B),
+    onSurfaceVariant = Color(0xFF4F3824),
+    outline = Color(0xFF8A6A48),
+    outlineVariant = Color(0xFFA8875F),
+)
+
+/**
+ * «Читаю» - витриной за стеклом (30.11.2026, владелец: «там, где актив по
+ * книгам, - с более светлым деревом и как будто за стеклом»): задник из
+ * светлого дуба, утоплен в рамку из ореха (тени по краям), поверх - стекло:
+ * блики наискосок и светлая кромка сверху.
+ */
+@Composable
+internal fun GlassCaseOnWood(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val oak = rememberTex("wood_plank", 2)
+    val frame = rememberTexNamed("wood_wall")
+    MaterialTheme(colorScheme = GlassScheme) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides GlassScheme.onSurface) {
+            Box(
+                modifier
+                    .fillMaxWidth()
+                    .shadow(10.dp, RoundedCornerShape(8.dp))
+                    .drawBehind {
+                        val r = 8.dp.toPx()
+                        val fw = 7.dp.toPx()
+                        if (frame != null) {
+                            frame.tile(0.6f, 0f, 0f)
+                            drawRect(frame.brush)
+                        } else {
+                            drawRect(Color(0xFF3A2416))
+                        }
+                        drawRect(Color.Black.copy(alpha = 0.22f))
+                        val inner = Path().apply {
+                            addRoundRect(androidx.compose.ui.geometry.RoundRect(fw, fw, size.width - fw, size.height - fw, CornerRadius(r * 0.5f, r * 0.5f)))
+                        }
+                        clipPath(inner) {
+                            if (oak != null) {
+                                oak.tile(1f, 0f, 0f)
+                                drawRect(oak.brush)
+                            } else {
+                                drawRect(Color(0xFFB88A5C))
+                            }
+                            // Светлее, чем полки: дымка стекла.
+                            drawRect(Color.White.copy(alpha = 0.34f))
+                            val sh = 12.dp.toPx()
+                            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), startY = fw, endY = fw + sh))
+                            drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent), startX = fw, endX = fw + sh))
+                            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.20f)), startX = size.width - fw - sh, endX = size.width - fw))
+                            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.16f)), startY = size.height - fw - sh, endY = size.height - fw))
+                        }
+                        drawLine(Color(0xFFE8B983).copy(alpha = 0.35f), Offset(r, 1f), Offset(size.width - r, 1f), strokeWidth = 1.2f)
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        // Стекло поверх книг: два блика наискосок, лёгкая синева, кромка.
+                        val fw = 7.dp.toPx()
+                        clipRect(fw, fw, size.width - fw, size.height - fw) {
+                            drawRect(
+                                Brush.linearGradient(
+                                    0f to Color.Transparent,
+                                    0.30f to Color.Transparent,
+                                    0.36f to Color.White.copy(alpha = 0.11f),
+                                    0.40f to Color.White.copy(alpha = 0.03f),
+                                    0.46f to Color.White.copy(alpha = 0.08f),
+                                    0.52f to Color.Transparent,
+                                    1f to Color.Transparent,
+                                    start = Offset(0f, 0f),
+                                    end = Offset(size.width, size.height),
+                                )
+                            )
+                            drawRect(Color(0xFFE8F2FF).copy(alpha = 0.04f))
+                            drawLine(Color.White.copy(alpha = 0.35f), Offset(fw, fw + 1f), Offset(size.width - fw, fw + 1f), strokeWidth = 1.2f)
+                        }
+                    }
+                    .padding(horizontal = 21.dp, vertical = 11.dp),
+            ) { content() }
+        }
+    }
+}
+
+/** Круглая кнопка «читать» или «слушать» с подписью - у книги в «Читаю». */
+@Composable
+private fun NowAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, filled: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .then(if (filled) Modifier.background(c.primary) else Modifier.border(BorderStroke(1.4.dp, c.primary), CircleShape))
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = if (filled) c.onPrimary else c.primary, modifier = Modifier.size(20.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+    }
 }
 
 /** Лист бумаги на дереве - под «Читаю». */
@@ -1234,11 +1553,15 @@ internal fun SpineBook(
     val h = spineHeight(book)
     val base = spineColor(app, book)
     val dark = base.luminance() < 0.42f
-    val ink = if (dark) Color(0xFFF3E9D6) else Color(0xFF231A12)
+    val binding = rememberBinding(book)
+    // Корешок по обложке (30.11.2026: «корешки должны пытаться повторить
+    // обложку, иначе средневековая библиотека»); кожа с золотом - у старых изданий.
+    val classic = binding?.leather == true
+    val art = rememberSpineArt(app, book).takeIf { !classic }
+    val ink = art?.ink ?: if (dark) Color(0xFFF3E9D6) else Color(0xFF231A12)
     val reading = progress.started && !progress.done && marksOn(app)
     val cam = rememberShelfCam()
     val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
-    val binding = rememberBinding(book)
     val pagesTex = rememberTex("book_pages", abs(book.id.hashCode()) / 3)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val gold = androidx.compose.runtime.remember(book.id) {
@@ -1265,9 +1588,27 @@ internal fun SpineBook(
                 topLeft = Offset(-1f, bottom),
                 size = Size(sw + 2f, size.height - bottom),
             )
-            // Сам корешок: цвет переплёта, поверх - ткань или кожа рельефом.
-            drawRect(base, topLeft = Offset(0f, top), size = Size(sw, hp))
-            binding?.let { drawRect(it.tex.brush, topLeft = Offset(0f, top), size = Size(sw, hp)) }
+            // Сам корешок: цвета обложки сверху вниз (или цвет кожи), поверх -
+            // ткань или кожа рельефом; углы чуть скруглены.
+            val r = 2.5.dp.toPx()
+            val spinePath = Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, top, sw, bottom, CornerRadius(r, r)))
+            }
+            clipPath(spinePath) {
+                val a = art
+                if (a != null) {
+                    drawImage(
+                        a.v,
+                        srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                        srcSize = androidx.compose.ui.unit.IntSize(a.v.width, a.v.height),
+                        dstOffset = androidx.compose.ui.unit.IntOffset(0, top.toInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(sw.toInt().coerceAtLeast(1), hp.toInt().coerceAtLeast(1)),
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                    )
+                } else {
+                    drawRect(base, topLeft = Offset(0f, top), size = Size(sw, hp))
+                }
+                binding?.let { drawRect(it.tex.brush, topLeft = Offset(0f, top), size = Size(sw, hp), alpha = if (it.leather) 1f else 0.45f) }
             // Объём: корешок скруглён - края в тени, блик левее середины.
             drawRect(
                 Brush.horizontalGradient(
@@ -1281,11 +1622,11 @@ internal fun SpineBook(
                 topLeft = Offset(0f, top),
                 size = Size(sw, hp),
             )
-            // Тиснение: двойные линии у краёв и золотые узоры под ними (у семи
-            // книг из десяти; картинки - `gold_*`, вырезанные с синего льна и
-            // чёрной кожи). На светлом корешке линии тёмные, узор - всё равно золото.
+            }
+            // Тиснение у старых изданий в коже: двойные линии у краёв и золотые
+            // узоры под ними (`gold_*`, вырезанные с синего льна и чёрной кожи).
             val band = if (dark) Color(0xFFD9B66A).copy(alpha = 0.7f) else Color(0xFF4A3520).copy(alpha = 0.5f)
-            listOf(top + hp * 0.035f, top + hp * 0.05f, bottom - hp * 0.05f, bottom - hp * 0.035f).forEach { y ->
+            if (classic) listOf(top + hp * 0.035f, top + hp * 0.05f, bottom - hp * 0.05f, bottom - hp * 0.035f).forEach { y ->
                 drawLine(band, Offset(2f, y), Offset(sw - 2f, y), strokeWidth = 1.1.dp.toPx())
             }
             fun ornament(img: androidx.compose.ui.graphics.ImageBitmap?, cy: Float) {
@@ -1302,7 +1643,7 @@ internal fun SpineBook(
                     filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 )
             }
-            gold?.let { (a, b) ->
+            if (classic) gold?.let { (a, b) ->
                 ornament(a, top + hp * 0.078f)
                 ornament(b, bottom - hp * 0.078f)
             }
@@ -1365,20 +1706,40 @@ internal fun SpineBook(
         val surname = book.author.trim().split(' ').lastOrNull()?.takeIf { it.isNotBlank() && it.length < 28 }
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val fit = androidx.compose.runtime.remember(title, surname, w, h) {
+        // 30.11.2026: «надо умещать название хотя бы» - если строкой не влезает,
+        // название в две строки (с фамилией, если корешок толстый, иначе без неё).
+        val plan = androidx.compose.runtime.remember(title, surname, w, h) {
             val lenPx = with(density) { (h * 0.80f).roundToPx() }
             val thickPx = with(density) { (w - 3.dp).toPx() }
-            val lines = if (surname != null) 2 else 1
-            listOf(10.5f, 10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6.5f).firstOrNull { sz ->
-                val st = androidx.compose.ui.text.TextStyle(
-                    fontSize = sz.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold,
-                )
-                val tw = measurer.measure(title, st, softWrap = false, maxLines = 1).size.width
-                val aw = surname?.let { measurer.measure(it, st.copy(fontSize = (sz * 0.88f).sp, fontWeight = FontWeight.Normal), softWrap = false, maxLines = 1).size.width } ?: 0
-                val lineH = with(density) { (sz * 1.08f).sp.toPx() }
-                tw <= lenPx && aw <= lenPx && lineH * lines <= thickPx
-            } ?: 6.5f
+            fun st(sz: Float, bold: Boolean) = androidx.compose.ui.text.TextStyle(
+                fontSize = sz.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            fun lineH(sz: Float) = with(density) { (sz * 1.08f).sp.toPx() }
+            fun one(t: String, sz: Float, bold: Boolean) = measurer.measure(t, st(sz, bold), softWrap = false, maxLines = 1).size.width <= lenPx
+            fun two(t: String, sz: Float) = !measurer.measure(
+                t, st(sz, true), maxLines = 2, constraints = androidx.compose.ui.unit.Constraints(maxWidth = lenPx),
+            ).hasVisualOverflow
+            val sizes = listOf(10.5f, 10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6.5f)
+            val single = sizes.firstOrNull { sz ->
+                one(title, sz, true) && (surname == null || one(surname, sz * 0.88f, false)) && lineH(sz) * (if (surname != null) 2 else 1) <= thickPx
+            }
+            val withName = if (single == null && surname != null) sizes.firstOrNull { sz ->
+                two(title, sz) && one(surname, sz * 0.88f, false) && lineH(sz) * 3 <= thickPx
+            } else null
+            val bare = if (single == null && withName == null) sizes.firstOrNull { sz -> two(title, sz) && lineH(sz) * 2 <= thickPx } else null
+            when {
+                single != null -> Triple(single, 1, surname != null)
+                withName != null -> Triple(withName, 2, true)
+                bare != null -> Triple(bare, 2, false)
+                else -> Triple(6.5f, 1, surname != null && lineH(6.5f) * 2 <= thickPx)
+            }
         }
+        val fit = plan.first
+        // Тень под буквами: корешок по обложке бывает пёстрым.
+        val halo = androidx.compose.ui.graphics.Shadow(
+            color = (if (ink.luminance() > 0.5f) Color.Black else Color.White).copy(alpha = 0.55f), blurRadius = 3f,
+        )
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1395,10 +1756,13 @@ internal fun SpineBook(
                     lineHeight = (fit * 1.08f).sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                    maxLines = 1,
+                    maxLines = plan.second,
+                    softWrap = plan.second > 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
+                    style = androidx.compose.ui.text.TextStyle(shadow = halo),
                 )
-                if (surname != null) {
+                if (surname != null && plan.third) {
                     Text(
                         surname,
                         color = ink.copy(alpha = 0.8f),
@@ -1407,6 +1771,7 @@ internal fun SpineBook(
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style = androidx.compose.ui.text.TextStyle(shadow = halo),
                     )
                 }
             }

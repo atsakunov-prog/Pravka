@@ -477,6 +477,19 @@ fun LibraryScreen(
     val focus = remember { FocusRequester() }
     val pageTitle = page?.let { pageOf(it).first }
 
+    // На деревянных полках верх - карниз шкафа, а не чёрная панель (30.11.2026).
+    val barMod = if (wood) Modifier.woodCrown() else Modifier
+    val barColors = if (wood) {
+        androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
+            titleContentColor = WoodScheme.onSurface,
+            navigationIconContentColor = WoodScheme.onSurface,
+            actionIconContentColor = WoodScheme.onSurface,
+        )
+    } else {
+        androidx.compose.material3.TopAppBarDefaults.topAppBarColors()
+    }
     Scaffold(
         topBar = {
             when {
@@ -507,6 +520,8 @@ fun LibraryScreen(
                     },
                 )
                 page != null -> TopAppBar(
+                    modifier = barMod,
+                    colors = barColors,
                     navigationIcon = {
                         IconButton(onClick = { pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад") }
                     },
@@ -526,6 +541,8 @@ fun LibraryScreen(
                     },
                 )
                 else -> TopAppBar(
+                    modifier = barMod,
+                    colors = barColors,
                     title = { Text("Слушалка") },
                     actions = {
                         IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Найти книгу") }
@@ -751,14 +768,17 @@ fun LibraryScreen(
                                         audio = { has(it).audio },
                                         eink = eink,
                                         onCard = { menuFor = entry(it) },
-                                        onContinue = { continueBook(it) },
+                                        onRead = { read(it) },
+                                        onListen = { listen(it) },
+                                        canRead = ::canRead,
+                                        canListen = ::canListen,
                                         onLong = { quickFor = entry(it) },
                                         onMoreNow = { push(PAGE_NOW) },
                                         onLater = { push(PAGE_LATER) },
                                         modifier = Modifier.padding(bottom = 6.dp),
                                     )
                                 }
-                                if (wood) PaperCardOnWood(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) { list() }
+                                if (wood) GlassCaseOnWood(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) { list() }
                                 else Box(Modifier.padding(horizontal = 16.dp)) { list() }
                             }
                         }
