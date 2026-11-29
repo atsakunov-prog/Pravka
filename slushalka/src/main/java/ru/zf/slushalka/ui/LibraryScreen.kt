@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -741,9 +742,11 @@ fun LibraryScreen(
                         androidx.compose.material3.LocalContentColor provides if (wood) WoodScheme.onSurface else MaterialTheme.colorScheme.onSurface,
                     ) {
                     LazyColumn(
-                        Modifier.fillMaxSize().then(if (wood) Modifier.woodBackground() else Modifier),
+                        Modifier.fillMaxSize().then(if (wood) Modifier.woodBackground(lamp = true) else Modifier),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
+                        // Люстра над шкафом - поверх витрины под ней (30.11.2026).
+                        if (wood) item(key = "lamp") { Chandelier(Modifier.zIndex(1f)) }
                         item(key = "updates") { Box(Modifier.padding(horizontal = 16.dp)) { UpdateBlock(app, update, transfer) } }
 
                         // ------------------------------------ читаю (стопкой, как в Б - 29.11.2026)

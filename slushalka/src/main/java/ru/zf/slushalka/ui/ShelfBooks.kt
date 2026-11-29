@@ -954,7 +954,7 @@ internal class ScrollPan : NestedScrollConnection {
  * откуда-то, как люстру»): тёплое пятно сверху посередине, вниз и к краям -
  * сумрак; поверх всего - и стенок секций, и обложек.
  */
-private fun DrawScope.lampOver() {
+private fun DrawScope.lampOver(lampY: Float) {
     val w = size.width
     val h = size.height
     // Всё поверх: у каждой полки своя стенка, свет должен лечь на все сразу.
@@ -963,7 +963,7 @@ private fun DrawScope.lampOver() {
             0f to Color(0xFFFFD39A).copy(alpha = 0.16f),
             0.45f to Color(0xFFFFB866).copy(alpha = 0.06f),
             1f to Color.Transparent,
-            center = Offset(w * 0.5f, -h * 0.04f),
+            center = Offset(w * 0.5f, lampY),
             radius = maxOf(w, h) * 0.85f,
         )
     )
@@ -978,8 +978,12 @@ private fun DrawScope.lampOver() {
     )
 }
 
+/**
+ * [lamp] - наверху списка висит люстра ([Chandelier]): свет идёт от неё и
+ * уезжает вверх вместе с ней; без люстры - просто сверху.
+ */
 @Composable
-internal fun Modifier.woodBackground(): Modifier {
+internal fun Modifier.woodBackground(lamp: Boolean = false): Modifier {
     // Доски ореха шириной сантиметров по восемь: картинка чуть мельче своих пикселей.
     val wall = rememberTexNamed("wood_wall")
     val pan = androidx.compose.runtime.remember { ScrollPan() }
@@ -997,8 +1001,54 @@ internal fun Modifier.woodBackground(): Modifier {
         }
         .drawWithContent {
             drawContent()
-            lampOver()
+            val h = size.height
+            lampOver(if (lamp) (LAMP_BULBS.toPx() + pan.y).coerceIn(-h * 0.25f, h * 0.2f) else -h * 0.04f)
         }
+}
+
+/** Где у люстры лампы - от верха списка: туда ставится центр света. */
+private val LAMP_BULBS = 70.dp
+
+/**
+ * Люстра над шкафом (30.11.2026, владелец: «развесистую люстру наверху по
+ * центру, чтобы свисала и оттуда освещала, как в библиотеке»): картинка
+ * владельца (`lamp_chandelier`), висит на цепи от карниза, чуть свисает на
+ * витрину под ней (поэтому рисуется поверх - zIndex у пункта списка).
+ * Вокруг абажуров - тёплое свечение; общий свет - [lampOver].
+ */
+@Composable
+internal fun Chandelier(modifier: Modifier = Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val img = androidx.compose.runtime.remember { ShelfTex.get(ctx, "lamp_chandelier") } ?: return
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val cw = (maxWidth * 0.42f).coerceIn(170.dp, 320.dp)
+        val ch = cw * (img.height.toFloat() / img.width)
+        Canvas(Modifier.fillMaxWidth().height(ch * 0.86f)) {
+            val w = cw.toPx()
+            val h = ch.toPx()
+            val x0 = (size.width - w) / 2
+            val c = Offset(size.width / 2, h * 0.42f)
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color(0xFFFFD9A0).copy(alpha = 0.50f),
+                    0.35f to Color(0xFFFFC070).copy(alpha = 0.18f),
+                    1f to Color.Transparent,
+                    center = c,
+                    radius = w * 0.9f,
+                ),
+                radius = w * 0.9f,
+                center = c,
+            )
+            drawImage(
+                img,
+                srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height),
+                dstOffset = androidx.compose.ui.unit.IntOffset(x0.toInt(), 0),
+                dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+            )
+        }
+    }
 }
 
 /**
@@ -1264,7 +1314,9 @@ internal val GlassScheme: ColorScheme = lightColorScheme(
  */
 @Composable
 internal fun GlassCaseOnWood(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val oak = rememberTex("wood_plank", 2)
+    // Панель без стыков планок: у досок полок стык был в самой картинке и
+    // повторялся полосами (30.11.2026, владелец: «полоски на стыках»).
+    val oak = rememberTexNamed("wood_oak_panel")
     val frame = rememberTexNamed("wood_wall")
     MaterialTheme(colorScheme = GlassScheme) {
         androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides GlassScheme.onSurface) {
