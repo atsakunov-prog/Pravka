@@ -358,6 +358,18 @@ fun readerTopInset(): androidx.compose.ui.unit.Dp =
     else WindowInsets.statusBars.union(WindowInsets.displayCutout))
         .asPaddingValues().calculateTopPadding()
 
+/**
+ * Сверху у страницы: у листа во весь экран (плоско, «Бумага») в режиме «во весь
+ * экран» вырез камеры не в счёт - колонтитул встаёт к краю, как внизу номер
+ * страницы. Владелец 29.11.2026, с телефона и Fold: «колонтитул всё равно ниже
+ * камеры… камера будет немножко перекрывать колонтитул, ничего страшного».
+ * Панели читалки по-прежнему отходят от выреза ([readerTopInset]), книга и
+ * колода - тоже: их край под камерой читался бы поломкой.
+ */
+@Composable
+fun pageTopInset(look: PageLook): androidx.compose.ui.unit.Dp =
+    if (look.full && LocalReaderFullscreen.current) 0.dp else readerTopInset()
+
 /** Снизу у читалки: панель навигации, а во весь экран - только вырез, если он внизу. */
 @Composable
 fun readerBottomInset(): androidx.compose.ui.unit.Dp =

@@ -83,7 +83,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     (`readerTaps`, `tapZone`), поворот (`readerOrientation`) — эффектами в
     начале `ReaderScreen`; отступы страницы и панелей — `readerTopInset()` /
     `readerBottomInset()` (строка состояния ∪ вырез камеры), разбивка и рисунок
-    берут одно число.
+    берут одно число; у листа во весь экран (плоско, «Бумага») в режиме «во
+    весь экран» сверху — `pageTopInset` (ноль: колонтитул под камерой, слово
+    владельца 29.11.2026).
   - `res/font/` — Literata, PT Serif, PT Sans, Lora, Merriweather, Bitter
     (все SIL OFL, `assets/fonts-OFL.txt`; урезать можно только Literata и
     Bitter — у остальных зарезервированное имя), список — `Settings.FONTS`.

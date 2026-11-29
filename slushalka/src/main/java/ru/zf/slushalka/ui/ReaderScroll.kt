@@ -167,7 +167,7 @@ internal fun ScrollBody(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val statusPx = with(density) { readerTopInset().roundToPx() }
+    val statusPx = with(density) { pageTopInset(look).roundToPx() }
     val navPx = with(density) { readerBottomInset().roundToPx() }
     // Где на экране лежит сам список - границы строк из [hits] даны в
     // координатах корня, и сравнивать их надо в одних единицах. Экран (корень)
@@ -241,7 +241,7 @@ internal fun ScrollBody(
     }
 
     val card = cardMetrics(look, shape)
-    val safeTop = readerTopInset()
+    val safeTop = pageTopInset(look)
     val safeBottom = readerBottomInset()
     Box(
         Modifier

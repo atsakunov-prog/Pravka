@@ -194,7 +194,7 @@ internal fun PagedBody(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
-        val topInset = readerTopInset()
+        val topInset = pageTopInset(look)
         val bottomInset = readerBottomInset()
         // Меряем по карточке, а не по экрану: её поля, скругление и место под
         // колоду тексту не принадлежат. Мерки не зависят от места в книге
