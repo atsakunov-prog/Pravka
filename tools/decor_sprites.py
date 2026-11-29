@@ -4,6 +4,11 @@
 каймы, картинка обрезается по вещи и ложится в drawable-nodpi под именем
 decor_<вещь>_<n>.webp - приложение подхватывает её само (ShelfDecor.kt).
 
+С 30.11.2026 картинки приходят прозрачным PNG (ChatGPT): фон вырезать не
+надо, но генератор кладёт тёплое свечение в цвет прозрачных пикселей -
+на полупрозрачном краю оно светилось бы каймой. Такие картинки идут через
+cut_alpha: цвет края - у ближайшего плотного пикселя самой вещи.
+
 Запуск (numpy, scipy, Pillow - есть в conda whisperx):
     python tools/decor_sprites.py <список.txt>
 Список - строки «путь_к_картинке  имя  [поворот_в_градусах]», например
@@ -114,6 +119,70 @@ def cut(src, rotate=0.0):
     return out
 
 
+def cut_alpha(src):
+    """Прозрачный PNG: маска готова, чистим цвет края и чуть стягиваем край."""
+    rgba = np.asarray(Image.open(src).convert('RGBA')).astype(np.float32)
+    a = rgba[..., :3]
+    alpha = rgba[..., 3] / 255.0
+    # Край на полпикселя внутрь и мягко: последний ряд полупрозрачных
+    # пикселей - смесь вещи со свечением.
+    shrunk = ndimage.grey_erosion(alpha, size=(3, 3))
+    alpha = np.minimum(alpha, shrunk * 0.6 + alpha * 0.4)
+    opaque = alpha >= 0.92
+    if opaque.any():
+        _, (iy, ix) = ndimage.distance_transform_edt(~opaque, return_indices=True)
+        inner = a[iy, ix]
+        own = np.clip((alpha - 0.6) / 0.32, 0.0, 1.0)[..., None]
+        a = np.where(opaque[..., None], a, a * own + inner * (1 - own))
+    out = Image.fromarray(np.dstack([a, alpha * 255]).clip(0, 255).astype(np.uint8), 'RGBA')
+    box = out.getchannel('A').point(lambda v: 255 if v > 50 else 0).getbbox()
+    if box:
+        m = 3
+        # Снизу - без поля: вещь стоит основанием ровно на доске.
+        box = (max(0, box[0] - m), max(0, box[1] - m), min(out.width, box[2] + m), box[3])
+        out = out.crop(box)
+    if out.height > HEIGHT:
+        out = out.convert('RGBa').resize((round(out.width * HEIGHT / out.height), HEIGHT), Image.LANCZOS).convert('RGBA')
+    return out
+
+
+# Поле вокруг силуэта в картинке тени (в пикселях картинки вещи) - его же
+# знает приложение (Sprites.SHADOW_PAD), чтобы положить тень точно под вещь.
+SHADOW_PAD = 48
+
+
+def finish(out):
+    """Вещь в сцену (30.11.2026, владелец: «выглядит, как будто я приклеил
+    картинки на стенку»): край мягче на полпикселя, низ чуть темнее (у доски
+    света меньше) - и тень: размытый силуэт, четверть размера, с полем."""
+    a = np.asarray(out).astype(np.float32)
+    alpha = a[..., 3] / 255.0
+    alpha = np.minimum(alpha, ndimage.gaussian_filter(alpha, 0.8) * 1.15)
+    h = a.shape[0]
+    rows = np.linspace(0, 1, h, dtype=np.float32)
+    ao = 1.0 - 0.18 * np.clip((rows - 0.8) / 0.2, 0, 1) ** 1.5
+    rgb = a[..., :3] * ao[:, None, None]
+    sprite = Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype(np.uint8), 'RGBA')
+    p = SHADOW_PAD
+    big = np.zeros((alpha.shape[0] + 2 * p, alpha.shape[1] + 2 * p), np.float32)
+    big[p:p + alpha.shape[0], p:p + alpha.shape[1]] = alpha
+    big = ndimage.gaussian_filter(big, 11)
+    sh = Image.fromarray((np.dstack([np.zeros(big.shape + (3,), np.float32), big[..., None] * 255])).clip(0, 255).astype(np.uint8), 'RGBA')
+    sh = sh.resize((max(1, sh.width // 4), max(1, sh.height // 4)), Image.LANCZOS)
+    return sprite, sh
+
+
+def has_alpha(src):
+    im = Image.open(src)
+    if im.mode not in ('RGBA', 'LA', 'P'):
+        return False
+    al = np.asarray(im.convert('RGBA'))[..., 3]
+    # Прозрачный фон - почти весь край картинки прозрачен (угловой пиксель
+    # бывает и не нулевым: 30.11 у вазы он был 1, и картинка ушла в вырезку белого).
+    border = np.concatenate([al[0], al[-1], al[:, 0], al[:, -1]])
+    return (border < 10).mean() > 0.9
+
+
 def main(listing):
     os.makedirs(OUT, exist_ok=True)
     for line in open(listing, encoding='utf-8'):
@@ -122,10 +191,12 @@ def main(listing):
             continue
         src, name = parts[0], parts[1]
         rot = float(parts[2]) if len(parts) > 2 else 0.0
-        img = cut(src, rot)
+        img = cut_alpha(src) if has_alpha(src) else cut(src, rot)
+        img, shadow = finish(img)
         path = os.path.join(OUT, f'decor_{name}.webp')
         img.save(path, 'WEBP', quality=88, method=6)
-        print(name, img.size, os.path.getsize(path))
+        shadow.save(os.path.join(OUT, f'decor_{name}_sh.webp'), 'WEBP', quality=70, method=6, alpha_quality=60)
+        print(name, img.size, os.path.getsize(path), shadow.size)
 
 
 if __name__ == '__main__':

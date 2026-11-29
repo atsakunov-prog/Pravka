@@ -41,6 +41,8 @@ internal object ShelfTex {
         if (id == 0) return null
         val opts = BitmapFactory.Options().apply { inScaled = false }
         val bmp = runCatching { BitmapFactory.decodeResource(ctx.resources, id, opts) }.getOrNull() ?: return null
+        // Уровни уменьшения: обрез и доски рисуются в разы мельче картинки - без них рябь.
+        bmp.setHasMipMap(true)
         return bmp.asImageBitmap().also { images[name] = it }
     }
 
