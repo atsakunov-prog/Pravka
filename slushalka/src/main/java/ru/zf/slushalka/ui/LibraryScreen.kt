@@ -407,6 +407,8 @@ fun LibraryScreen(
     // ---------------------------------------------------------- клетка
     // Деревянные полки (29.11.2026): только плитками и не на электронной бумаге.
     val spines = prefs.shelfSpines && !eink && !listView
+    val ctxDecor = androidx.compose.ui.platform.LocalContext.current
+    val decorKinds = remember { Sprites.kinds(ctxDecor) }
     val wood = (prefs.shelfWood || spines) && !eink && !listView
     val cellView: @Composable (ShelfCell, Modifier) -> Unit = { cell, mod ->
         when {
@@ -663,9 +665,9 @@ fun LibraryScreen(
                         } else if (eink) {
                             EinkShelf(cells, listView, page + catPick + prefs.shelfSort + prefs.shelfGroup, Modifier.weight(1f).padding(horizontal = 16.dp), cellView)
                         } else if (spines) {
-                            SpineGrid(withDecor(cells, page), { spineCellWidth(it, ::pagesFor) }, cellView, Modifier.weight(1f))
+                            SpineGrid(withDecor(cells, page, decorKinds), { spineCellWidth(it, ::pagesFor) }, cellView, Modifier.weight(1f))
                         } else if (wood) {
-                            WoodGrid(withDecor(cells, page), cellView, Modifier.weight(1f))
+                            WoodGrid(withDecor(cells, page, decorKinds), cellView, Modifier.weight(1f))
                         } else {
                             ShelfGrid(cells, listView, cellView, Modifier.weight(1f))
                         }
@@ -786,7 +788,7 @@ fun LibraryScreen(
                         fun row(key: String, title: String, more: String?, onMore: (() -> Unit)?, list: List<ShelfCell>) {
                             if (list.isEmpty()) return
                             // На деревянной полке между книгами - вещи (ваза, очки, лего).
-                            val shown = if (wood) withDecor(list, key) else list
+                            val shown = if (wood) withDecor(list, key, decorKinds) else list
                             item(key = "l:$key") {
                                 if (wood) WoodLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
                                 else ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))

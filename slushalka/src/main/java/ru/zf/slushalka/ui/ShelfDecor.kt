@@ -29,20 +29,23 @@ import kotlin.math.abs
  */
 
 /** Что стоит на полке. */
-internal enum class Decor { VASE, PLANT, GLASSES, LEGO, OWL, HOURGLASS, STACK, GLOBE, FRAME, CANDLE }
+internal enum class Decor { VASE, PLANT, GLASSES, LEGO, OWL, HOURGLASS, STACK, GLOBE, FRAME, CANDLE, TOY, CAMERA, LIGHTHOUSE }
 
 /** Ширина и высота вещи при высоте книги [bookH]. */
 internal fun decorSize(kind: Decor, bookH: Dp): Pair<Dp, Dp> = when (kind) {
-    Decor.VASE -> bookH * 0.34f to bookH * 0.64f
-    Decor.PLANT -> bookH * 0.40f to bookH * 0.56f
+    Decor.VASE -> bookH * 0.40f to bookH * 0.52f
+    Decor.PLANT -> bookH * 0.46f to bookH * 0.58f
     Decor.GLASSES -> bookH * 0.46f to bookH * 0.14f
-    Decor.LEGO -> bookH * 0.36f to bookH * 0.40f
+    Decor.LEGO -> bookH * 0.40f to bookH * 0.46f
     Decor.OWL -> bookH * 0.26f to bookH * 0.34f
     Decor.HOURGLASS -> bookH * 0.20f to bookH * 0.40f
-    Decor.STACK -> bookH * 0.64f to bookH * 0.24f
+    Decor.STACK -> bookH * 0.50f to bookH * 0.46f
     Decor.GLOBE -> bookH * 0.36f to bookH * 0.54f
-    Decor.FRAME -> bookH * 0.40f to bookH * 0.46f
+    Decor.FRAME -> bookH * 0.44f to bookH * 0.48f
     Decor.CANDLE -> bookH * 0.18f to bookH * 0.30f
+    Decor.TOY -> bookH * 0.48f to bookH * 0.40f
+    Decor.CAMERA -> bookH * 0.48f to bookH * 0.30f
+    Decor.LIGHTHOUSE -> bookH * 0.30f to bookH * 0.68f
 }
 
 /** Ширина клетки вещи с полями по бокам. */
@@ -52,9 +55,9 @@ internal fun decorWidth(kind: Decor, bookH: Dp): Dp = decorSize(kind, bookH).fir
  * Вещи в ряду: после каждых 3-6 книг - вещь, своя для ряда и места. Ряд
  * короче четырёх книг - без вещей: две книги и ваза - уже не полка с книгами.
  */
-internal fun withDecor(cells: List<ShelfCell>, rowKey: String): List<ShelfCell> {
+internal fun withDecor(cells: List<ShelfCell>, rowKey: String, kinds: List<Decor> = Decor.entries): List<ShelfCell> {
     val books = cells.count { it !is ShelfCell.Head }
-    if (books < 4) return cells
+    if (books < 4 || kinds.isEmpty()) return cells
     val out = ArrayList<ShelfCell>(cells.size + cells.size / 3)
     var seed = abs(rowKey.hashCode())
     var gap = 2 + seed % 3
@@ -71,10 +74,10 @@ internal fun withDecor(cells: List<ShelfCell>, rowKey: String): List<ShelfCell> 
         since++
         if (since >= gap) {
             seed = (seed * 1103515245 + 12345) and 0x7fffffff
-            var k = seed % Decor.entries.size
-            if (k == last) k = (k + 1) % Decor.entries.size
+            var k = seed % kinds.size
+            if (k == last && kinds.size > 1) k = (k + 1) % kinds.size
             last = k
-            out += ShelfCell.Thing(Decor.entries[k], seed, "$rowKey:${n++}")
+            out += ShelfCell.Thing(kinds[k], seed, "$rowKey:${n++}")
             since = 0
             gap = 3 + (seed / 7) % 4
         }
@@ -93,7 +96,7 @@ internal fun DecorItem(kind: Decor, seed: Int, bookH: Dp, foot: Dp, modifier: Mo
     val sprite = androidx.compose.runtime.remember(kind, seed) { Sprites.pick(ctx, kind, seed) }
     if (sprite != null) {
         val aspect = sprite.width.toFloat() / sprite.height.coerceAtLeast(1)
-        val sw = (h * aspect).coerceAtMost(w * 1.6f)
+        val sw = (h * aspect).coerceAtMost(bookH * 0.9f)
         val sh = sw / aspect
         Canvas(modifier.size(width = sw + side * 2, height = sh + foot)) {
             val x0 = side.toPx()
@@ -126,6 +129,8 @@ internal fun DecorItem(kind: Decor, seed: Int, bookH: Dp, foot: Dp, modifier: Mo
             Decor.GLOBE -> globe(x0, base, bw, bh)
             Decor.FRAME -> frame(x0, base, bw, bh, seed)
             Decor.CANDLE -> candle(x0, base, bw, bh)
+            // Эти только картинками; без картинки - стопка книг.
+            Decor.TOY, Decor.CAMERA, Decor.LIGHTHOUSE -> stack(x0, base, bw, bh * 0.5f, seed)
         }
     }
 }
@@ -389,8 +394,19 @@ private fun DrawScope.candle(x0: Float, base: Float, bw: Float, bh: Float) {
  * прозрачный фон, вид чуть сверху, свет слева сверху. Нет картинки - вещь
  * рисуется кодом. Какая из нескольких - от места на полке.
  */
-private object Sprites {
+internal object Sprites {
     private val cache = HashMap<Int, androidx.compose.ui.graphics.ImageBitmap>()
+
+    /**
+     * Вещи, у которых есть картинки. Когда их хотя бы три, на полке стоят
+     * только они: фотографичные рядом с рисованными смотрелись бы аппликацией.
+     */
+    fun kinds(ctx: android.content.Context): List<Decor> {
+        val with = Decor.entries.filter { k ->
+            ctx.resources.getIdentifier("decor_${k.name.lowercase()}_1", "drawable", ctx.packageName) != 0
+        }
+        return if (with.size >= 3) with else Decor.entries
+    }
 
     fun pick(ctx: android.content.Context, kind: Decor, seed: Int): androidx.compose.ui.graphics.ImageBitmap? {
         val name = kind.name.lowercase()
