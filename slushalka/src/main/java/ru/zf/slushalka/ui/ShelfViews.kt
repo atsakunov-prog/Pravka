@@ -84,6 +84,11 @@ internal sealed interface ShelfCell {
     class Head(val title: String, val note: String) : ShelfCell {
         override val key get() = "h:" + title
     }
+
+    /** Вещь на деревянной полке между книгами (ваза, очки, лего) - только для вида. */
+    class Thing(val kind: Decor, val seed: Int, val id: String) : ShelfCell {
+        override val key get() = "t:" + id
+    }
 }
 
 /**

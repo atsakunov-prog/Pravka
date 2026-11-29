@@ -417,6 +417,13 @@ fun LibraryScreen(
                     onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
                 )
             }
+            wood && cell is ShelfCell.Thing -> Box(mod, contentAlignment = Alignment.BottomCenter) {
+                DecorItem(
+                    cell.kind, cell.seed,
+                    bookH = if (spines) SPINE_H else coverHeight(WOOD_BOOK),
+                    foot = if (spines) SPINE_FOOT else bookFoot(WOOD_BOOK),
+                )
+            }
             spines && cell is ShelfCell.Stack -> SpineSet(
                 app, cell.books, ::pr, ::pagesFor, { has(it).audio }, onOpen = { push("ser:" + cell.name) }, modifier = mod,
             )
@@ -455,6 +462,8 @@ fun LibraryScreen(
                     }
                 }
             } else StackTile(app, cell.name, cell.books, eink, onClick = { push("ser:" + cell.name) }, modifier = mod)
+            // Вещи стоят только на деревянных полках.
+            is ShelfCell.Thing -> Unit
             is ShelfCell.Head -> Row(mod.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
                 Text(cell.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(cell.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -654,9 +663,9 @@ fun LibraryScreen(
                         } else if (eink) {
                             EinkShelf(cells, listView, page + catPick + prefs.shelfSort + prefs.shelfGroup, Modifier.weight(1f).padding(horizontal = 16.dp), cellView)
                         } else if (spines) {
-                            SpineGrid(cells, { spineCellWidth(it, ::pagesFor) }, cellView, Modifier.weight(1f))
+                            SpineGrid(withDecor(cells, page), { spineCellWidth(it, ::pagesFor) }, cellView, Modifier.weight(1f))
                         } else if (wood) {
-                            WoodGrid(cells, cellView, Modifier.weight(1f))
+                            WoodGrid(withDecor(cells, page), cellView, Modifier.weight(1f))
                         } else {
                             ShelfGrid(cells, listView, cellView, Modifier.weight(1f))
                         }
@@ -776,6 +785,8 @@ fun LibraryScreen(
                         // ------------------------------------ ряды витрины
                         fun row(key: String, title: String, more: String?, onMore: (() -> Unit)?, list: List<ShelfCell>) {
                             if (list.isEmpty()) return
+                            // На деревянной полке между книгами - вещи (ваза, очки, лего).
+                            val shown = if (wood) withDecor(list, key) else list
                             item(key = "l:$key") {
                                 if (wood) WoodLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
                                 else ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
@@ -787,13 +798,13 @@ fun LibraryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(if (spines) 0.dp else if (wood) 14.dp else 12.dp),
                                         verticalAlignment = Alignment.Bottom,
                                     ) {
-                                        items(list, key = { it.key }) { c ->
-                                            cellView(c, if (spines) Modifier else Modifier.width(if (wood) 92.dp else 98.dp))
+                                        items(shown, key = { it.key }) { c ->
+                                            cellView(c, if (spines || c is ShelfCell.Thing) Modifier else Modifier.width(if (wood) WOOD_BOOK else 106.dp))
                                         }
                                     }
                                 }
-                                if (spines) WoodRow(SPINE_FOOT) { strip() }
-                                else if (wood) WoodRow(bookFoot(92.dp)) { strip() } else strip()
+                                if (spines) WoodRow(SPINE_FOOT, seed = key.hashCode()) { strip() }
+                                else if (wood) WoodRow(bookFoot(WOOD_BOOK), seed = key.hashCode()) { strip() } else strip()
                             }
                         }
                         row("new", "Новое в библиотеке", "все", { push(PAGE_NEW) }, newBooks.take(ROW_MAX).map { ShelfCell.One(it) })
@@ -944,6 +955,9 @@ private const val PAGE_SERIES = "series"
 
 /** Книг в ряду витрины: дальше - «все». */
 private const val ROW_MAX = 14
+
+/** Ширина книги на деревянной полке - крупнее обычной плитки (владелец: «книжки слишком маленькие»). */
+private val WOOD_BOOK = 122.dp
 
 /** Книг в «Читаю» на главной: остальные - ссылкой «ещё N начатых». */
 private const val NOW_MAX = 4
