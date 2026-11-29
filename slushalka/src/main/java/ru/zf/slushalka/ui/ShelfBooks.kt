@@ -952,35 +952,22 @@ internal class ScrollPan : NestedScrollConnection {
 /**
  * Свет над шкафом - люстра (30.11.2026, владелец: «добавил бы засветку
  * откуда-то, как люстру»): тёплое пятно сверху посередине, вниз и к краям -
- * сумрак. Позади книг - сильнее, поверх всего - чуть-чуть, чтобы свет падал и
- * на обложки, а углы экрана уходили в тень.
+ * сумрак; поверх всего - и стенок секций, и обложек.
  */
-private fun DrawScope.lampBehind() {
+private fun DrawScope.lampOver() {
     val w = size.width
     val h = size.height
+    // Всё поверх: у каждой полки своя стенка, свет должен лечь на все сразу.
     drawRect(
         Brush.radialGradient(
-            0f to Color(0xFFFFD39A).copy(alpha = 0.26f),
-            0.45f to Color(0xFFFFB866).copy(alpha = 0.10f),
+            0f to Color(0xFFFFD39A).copy(alpha = 0.16f),
+            0.45f to Color(0xFFFFB866).copy(alpha = 0.06f),
             1f to Color.Transparent,
             center = Offset(w * 0.5f, -h * 0.04f),
             radius = maxOf(w, h) * 0.85f,
         )
     )
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)), startY = h * 0.45f, endY = h))
-}
-
-private fun DrawScope.lampOver() {
-    val w = size.width
-    val h = size.height
-    drawRect(
-        Brush.radialGradient(
-            0f to Color(0xFFFFE2B8).copy(alpha = 0.07f),
-            0.5f to Color.Transparent,
-            center = Offset(w * 0.5f, 0f),
-            radius = maxOf(w, h) * 0.7f,
-        )
-    )
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.18f)), startY = h * 0.5f, endY = h))
     drawRect(
         Brush.radialGradient(
             0.55f to Color.Transparent,
@@ -1000,13 +987,13 @@ internal fun Modifier.woodBackground(): Modifier {
         .nestedScroll(pan)
         .drawBehind {
             if (wall != null) {
-                // Стенка едет вместе с прокруткой - она часть шкафа, а не обои за экраном.
-                wall.tile(0.75f, pan.x, pan.y)
+                // Стенка едет вместе с прокруткой вниз - она часть шкафа, а не
+                // обои за экраном. Вбок у каждой полки - своя секция (WoodRow).
+                wall.tile(0.75f, 0f, pan.y)
                 drawRect(wall.brush)
             } else {
                 drawRect(Color(0xFF3A2416))
             }
-            lampBehind()
         }
         .drawWithContent {
             drawContent()
@@ -1072,16 +1059,48 @@ private val SHELF_SPACE = 30.dp
  * и сколы у каждой полки свои.
  */
 @Composable
-internal fun WoodRow(foot: Dp, modifier: Modifier = Modifier, seed: Int = 0, content: @Composable () -> Unit) {
+internal fun WoodRow(
+    foot: Dp,
+    modifier: Modifier = Modifier,
+    seed: Int = 0,
+    /** Подпись полки - внутри секции шкафа, над книгами. */
+    header: (@Composable () -> Unit)? = null,
+    /**
+     * Своя задняя стенка у секции: едет вбок вместе с рядом, соседние секции
+     * сверху и снизу стоят (30.11.2026, владелец: «полка должна ехать со своим
+     * бэкграундом, не трогая другие полки»). Между секциями - стык панелей.
+     */
+    ownWall: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val cam = rememberShelfCam()
     val board = rememberTex("wood_plank", seed)
     val edge = rememberTex("wood_plank", seed)
+    val wall = rememberTexNamed("wood_wall")
     val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
     // Доска едет вместе со своими книгами, когда ряд листают вбок (30.11.2026,
     // владелец: «и сама полка - все отметины»).
     val pan = androidx.compose.runtime.remember { ScrollPan() }
-    Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().nestedScroll(pan).onGloballyPositioned { origin.value = it.positionInWindow() }) {
+    val wx = (abs(seed) % 768).toFloat()
+    val wy = (abs(seed / 7) % 768).toFloat()
+    Column(
+        modifier
+            .fillMaxWidth()
+            .nestedScroll(pan)
+            .then(
+                if (ownWall && wall != null) Modifier.drawBehind {
+                    wall.tile(0.75f, wx + pan.x, wy)
+                    drawRect(wall.brush)
+                    // Стык панелей сверху и снизу секции.
+                    val j = 1.5.dp.toPx()
+                    drawRect(Color.Black.copy(alpha = 0.55f), size = Size(size.width, j))
+                    drawRect(Color.White.copy(alpha = 0.06f), topLeft = Offset(0f, j), size = Size(size.width, 1f))
+                    drawRect(Color.Black.copy(alpha = 0.55f), topLeft = Offset(0f, size.height - j), size = Size(size.width, j))
+                } else Modifier
+            ),
+    ) {
+        header?.invoke()
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { origin.value = it.positionInWindow() }) {
             Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = false) }
             content()
             Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = true) }

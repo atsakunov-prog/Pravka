@@ -809,9 +809,10 @@ fun LibraryScreen(
                             if (list.isEmpty()) return
                             // На деревянной полке между книгами - вещи (ваза, очки, лего).
                             val shown = if (wood) withDecor(list, key, decorKinds) else list
-                            item(key = "l:$key") {
-                                if (wood) WoodLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
-                                else ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
+                            // На дереве подпись - внутри секции шкафа: секция со своей
+                            // стенкой едет вбок вместе с рядом.
+                            if (!wood) item(key = "l:$key") {
+                                ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
                             }
                             item(key = "r:$key") {
                                 val strip: @Composable () -> Unit = {
@@ -825,8 +826,9 @@ fun LibraryScreen(
                                         }
                                     }
                                 }
-                                if (spines) WoodRow(SPINE_FOOT, seed = key.hashCode()) { strip() }
-                                else if (wood) WoodRow(bookFoot(WOOD_BOOK), seed = key.hashCode()) { strip() } else strip()
+                                val head: @Composable () -> Unit = { WoodLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp)) }
+                                if (spines) WoodRow(SPINE_FOOT, seed = key.hashCode(), header = head, ownWall = true) { strip() }
+                                else if (wood) WoodRow(bookFoot(WOOD_BOOK), seed = key.hashCode(), header = head, ownWall = true) { strip() } else strip()
                             }
                         }
                         row("new", "Новое в библиотеке", "все", { push(PAGE_NEW) }, newBooks.take(ROW_MAX).map { ShelfCell.One(it) })
