@@ -161,14 +161,16 @@ internal fun ShelfTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Страниц в книге - толщина среза (29.11.2026). */
+    pages: Int = 220,
 ) {
     Column(
         modifier
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        CleanCover(app, book, progress, audio, downloading, eink, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(6.dp))
+        BookBody(app, book, progress, pages, audio, downloading, eink, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(4.dp))
         Text(
             shownTitle(book.title),
             style = MaterialTheme.typography.titleSmall,

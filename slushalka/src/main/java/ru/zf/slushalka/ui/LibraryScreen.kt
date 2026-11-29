@@ -308,6 +308,17 @@ fun LibraryScreen(
         guard(target) { if (reading) onRead(target) else onOpen(target) }
     }
 
+    /** Страниц в книге - для толщины на полке: знаки текста, запись или размер текста на сервере. */
+    fun pagesFor(book: Book): Int {
+        val sb = entry(book).server
+        return pagesGuess(
+            state.stateOf(book.id).textChars,
+            book.totalMs,
+            sb?.textBytes ?: 0L,
+            sb?.mainText?.path?.endsWith(".epub", true) == true,
+        )
+    }
+
     fun canListen(book: Book) = has(book).audio || has(book).text
     fun canRead(book: Book) = has(book).text
     fun listen(book: Book) {
@@ -394,8 +405,20 @@ fun LibraryScreen(
     }
 
     // ---------------------------------------------------------- клетка
+    // Деревянные полки (29.11.2026): только плитками и не на электронной бумаге.
+    val wood = prefs.shelfWood && !eink && !listView
     val cellView: @Composable (ShelfCell, Modifier) -> Unit = { cell, mod ->
-        when (cell) {
+        when {
+            wood && cell is ShelfCell.One -> {
+                val e = entry(cell.book)
+                WoodBook(
+                    app, cell.book, pr(cell.book), pagesFor(cell.book), has(cell.book).audio, downloading(e),
+                    onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
+                )
+            }
+            wood && cell is ShelfCell.Stack -> StackBody(app, cell.books, eink, mod.clickable { push("ser:" + cell.name) })
+            wood && cell is ShelfCell.Head -> WoodLabel(cell.title, cell.note.takeIf { it.isNotBlank() }, null, mod)
+            else -> when (cell) {
             is ShelfCell.One -> {
                 val e = entry(cell.book)
                 val p = pr(cell.book)
@@ -405,6 +428,7 @@ fun LibraryScreen(
                 ) else ShelfTile(
                     app, cell.book, p, has(cell.book).audio, downloading(e), eink,
                     onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
+                    pages = pagesFor(cell.book),
                 )
             }
             is ShelfCell.Stack -> if (listView) {
@@ -423,6 +447,7 @@ fun LibraryScreen(
             is ShelfCell.Head -> Row(mod.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
                 Text(cell.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(cell.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             }
         }
     }
@@ -503,6 +528,14 @@ fun LibraryScreen(
                                     onClick = {
                                         menu = false
                                         scope.launch { app.settings.setShelfLayout(if (listView) Settings.LAYOUT_GRID else Settings.LAYOUT_LIST) }
+                                    },
+                                )
+                                if (!eink && !listView) androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (prefs.shelfWood) "Без деревянных полок" else "Деревянные полки") },
+                                    leadingIcon = { Icon(Glyphs.LibraryBooks, contentDescription = null) },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch { app.settings.setShelfWood(!prefs.shelfWood) }
                                     },
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
@@ -593,6 +626,8 @@ fun LibraryScreen(
                             )
                         } else if (eink) {
                             EinkShelf(cells, listView, page + catPick + prefs.shelfSort + prefs.shelfGroup, Modifier.weight(1f).padding(horizontal = 16.dp), cellView)
+                        } else if (wood) {
+                            WoodGrid(cells, cellView, Modifier.weight(1f))
                         } else {
                             ShelfGrid(cells, listView, cellView, Modifier.weight(1f))
                         }
@@ -645,61 +680,46 @@ fun LibraryScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides if (wood) WoodScheme.onSurface else MaterialTheme.colorScheme.onSurface,
+                    ) {
+                    LazyColumn(
+                        Modifier.fillMaxSize().then(if (wood) Modifier.woodBackground() else Modifier),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
                         item(key = "updates") { Box(Modifier.padding(horizontal = 16.dp)) { UpdateBlock(app, update, transfer) } }
 
-                        // ------------------------------------ читаю сейчас (П1, П2)
+                        // ------------------------------------ читаю (стопкой, как в Б - 29.11.2026)
                         if (nowBooks.isNotEmpty() || laterBooks.isNotEmpty()) {
-                            item(key = "now-label") {
-                                ShelfLabel(
-                                    "Читаю сейчас",
-                                    more = if (laterBooks.isNotEmpty()) "ещё ${laterBooks.size} отложено" else null,
-                                    onMore = { push(PAGE_LATER) },
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
-                            }
-                        }
-                        nowBooks.firstOrNull()?.let { hero ->
-                            item(key = "hero") {
-                                Box(Modifier.padding(horizontal = 16.dp)) {
-                                    HeroCard(
-                                        app, hero, pr(hero), eink,
-                                        canListen = canListen(hero),
-                                        canRead = canRead(hero),
-                                        onCard = { menuFor = entry(hero) },
-                                        onRead = { read(hero) },
-                                        onListen = { listen(hero) },
-                                        onRemind = if (pr(hero).canRemind) { { remind(entry(hero).local ?: hero) } } else null,
-                                    )
-                                }
-                            }
-                        }
-                        if (nowBooks.size > 1) {
-                            item(key = "now-row") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.padding(top = 12.dp),
-                                ) {
-                                    items(nowBooks.drop(1), key = { it.id }) { b ->
-                                        NowMini(
-                                            app, b, pr(b), has(b).audio, eink,
-                                            onClick = { continueBook(b) },
-                                            onLongClick = { quickFor = entry(b) },
-                                            width = 84.dp,
+                            item(key = "now") {
+                                val list: @Composable () -> Unit = {
+                                    if (nowBooks.isEmpty()) {
+                                        Text(
+                                            "За месяц ничего не начато - отложенное ждёт по ссылке ниже.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 14.dp),
                                         )
                                     }
+                                    NowList(
+                                        app = app,
+                                        books = nowBooks.take(NOW_MAX),
+                                        total = nowBooks.size,
+                                        later = laterBooks.size,
+                                        progress = ::pr,
+                                        pages = ::pagesFor,
+                                        audio = { has(it).audio },
+                                        eink = eink,
+                                        onCard = { menuFor = entry(it) },
+                                        onContinue = { continueBook(it) },
+                                        onLong = { quickFor = entry(it) },
+                                        onMoreNow = { push(PAGE_NOW) },
+                                        onLater = { push(PAGE_LATER) },
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                    )
                                 }
-                            }
-                        }
-                        if (nowBooks.isEmpty() && laterBooks.isNotEmpty()) {
-                            item(key = "now-empty") {
-                                Text(
-                                    "За месяц ничего не начато - отложенное ждёт по ссылке справа.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
+                                if (wood) PaperCardOnWood(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) { list() }
+                                else Box(Modifier.padding(horizontal = 16.dp)) { list() }
                             }
                         }
 
@@ -727,14 +747,21 @@ fun LibraryScreen(
                         // ------------------------------------ ряды витрины
                         fun row(key: String, title: String, more: String?, onMore: (() -> Unit)?, list: List<ShelfCell>) {
                             if (list.isEmpty()) return
-                            item(key = "l:$key") { ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp)) }
+                            item(key = "l:$key") {
+                                if (wood) WoodLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
+                                else ShelfLabel(title, more, onMore, Modifier.padding(horizontal = 16.dp))
+                            }
                             item(key = "r:$key") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    items(list, key = { it.key }) { c -> cellView(c, Modifier.width(98.dp)) }
+                                val strip: @Composable () -> Unit = {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (wood) 14.dp else 12.dp),
+                                        verticalAlignment = Alignment.Bottom,
+                                    ) {
+                                        items(list, key = { it.key }) { c -> cellView(c, Modifier.width(if (wood) 92.dp else 98.dp)) }
+                                    }
                                 }
+                                if (wood) WoodRow(92.dp) { strip() } else strip()
                             }
                         }
                         row("new", "Новое в библиотеке", "все", { push(PAGE_NEW) }, newBooks.take(ROW_MAX).map { ShelfCell.One(it) })
@@ -757,6 +784,7 @@ fun LibraryScreen(
                                 Text("Вся библиотека · ${base.size}")
                             }
                         }
+                    }
                     }
                 }
             }
@@ -884,6 +912,9 @@ private const val PAGE_SERIES = "series"
 
 /** Книг в ряду витрины: дальше - «все». */
 private const val ROW_MAX = 14
+
+/** Книг в «Читаю» на главной: остальные - ссылкой «ещё N начатых». */
+private const val NOW_MAX = 4
 
 /** Самая узкая плитка сетки: на телефоне выходит три в ряд, на раскрытом - пять-шесть. */
 private val TILE_MIN = 104.dp

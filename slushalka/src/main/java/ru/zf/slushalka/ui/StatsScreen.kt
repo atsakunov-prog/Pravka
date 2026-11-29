@@ -98,7 +98,7 @@ fun StatsScreen(app: SlushalkaApp, onBack: () -> Unit) {
         }
     }
     val report by produceState<Stats.Report?>(initialValue = null, rev, tick) {
-        value = withContext(Dispatchers.Default) { Stats.report(app.journal.all()) }
+        value = withContext(Dispatchers.Default) { Stats.report(app.journal.everywhere()) }
     }
 
     Scaffold(
@@ -142,6 +142,15 @@ fun StatsScreen(app: SlushalkaApp, onBack: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
             Headline(r)
+            // Откуда цифры: журналы других своих устройств тоже в счёте (29.11.2026).
+            val others = remember(rev) { app.journal.devices() }
+            Text(
+                if (others.isEmpty()) "Только это устройство: другие пришлют журнал, как только места поедут через облако."
+                else "Со всех устройств: это и " + others.joinToString(", "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             Spacer(Modifier.height(14.dp))
             SummaryCard(app, r, books)
             Spacer(Modifier.height(14.dp))

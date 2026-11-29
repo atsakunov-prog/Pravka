@@ -201,3 +201,93 @@ fun coverEdges(bitmap: Bitmap): CoverEdges? = runCatching {
         luma = if (n > 0) sum / n else 0.5f,
     )
 }.getOrNull()
+
+/**
+ * Обложка для системного плеера (29.11.2026, владелец: «в плеере в системе на
+ * фоне сделать обложку книги»). Плеер Android рисует фон из картинки сессии, а
+ * у книги без файла обложки (обложка только в теге mp3, книга с сервера, чья
+ * обложка ещё не скачана) картинки не было - фон пустой. Здесь всё, что знает
+ * полка, а если нет ничего - нарисованная обложка с названием.
+ */
+object SystemArt {
+
+    /** Уже известная картинка книги - без сети, если можно. */
+    fun quick(app: ru.zf.slushalka.SlushalkaApp, book: Book): Bitmap? =
+        Covers.cached(book.id)
+            ?: runCatching {
+                val f = app.texts.coverFile(book.id)
+                if (f.exists()) BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) else null
+            }.getOrNull()
+            ?: book.coverRemote?.let { app.server.cachedCover(it) }?.let { f ->
+                runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()
+            }
+
+    /** Полная загрузка, как у полки; нет ничего - нарисованная. Не на главном потоке. */
+    suspend fun load(app: ru.zf.slushalka.SlushalkaApp, tree: Uri?, book: Book): Bitmap =
+        quick(app, book)
+            ?: tree?.let { runCatching { Covers.load(app, it, book, app.texts) }.getOrNull() }
+            ?: drawn(book)
+
+    /** JPEG для метаданных сессии: сторона не больше 640 - плееру хватает. */
+    fun jpeg(b: Bitmap): ByteArray {
+        val m = maxOf(b.width, b.height)
+        val s = if (m <= 640) b else Bitmap.createScaledBitmap(
+            b, (b.width * 640f / m).toInt().coerceAtLeast(1), (b.height * 640f / m).toInt().coerceAtLeast(1), true,
+        )
+        val out = java.io.ByteArrayOutputStream()
+        s.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return out.toByteArray()
+    }
+
+    /** Обложка без картинки: цвет по названию, название и автор крупно. */
+    fun drawn(book: Book): Bitmap {
+        val w = 480
+        val h = 720
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val tones = intArrayOf(
+            0xFF5B3A29.toInt(), 0xFF2F4858.toInt(), 0xFF3D5A3A.toInt(),
+            0xFF6B2E3A.toInt(), 0xFF46406B.toInt(), 0xFF6A5130.toInt(),
+        )
+        c.drawColor(tones[(book.title.hashCode() and 0x7fffffff) % tones.size])
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF3EBDD.toInt()
+            textSize = 46f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
+        }
+        val frame = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x66F3EBDD
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        c.drawRect(28f, 28f, w - 28f, h - 28f, frame)
+        fun lines(text: String, paint: android.graphics.Paint, maxW: Float): List<String> {
+            val out = ArrayList<String>()
+            var line = ""
+            for (word in text.split(' ').filter { it.isNotBlank() }) {
+                val t = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(t) <= maxW || line.isEmpty()) line = t else { out += line; line = word }
+            }
+            if (line.isNotEmpty()) out += line
+            return out.take(6)
+        }
+        var y = 200f
+        lines(shownTitle(book.title), p, w - 100f).forEach { l ->
+            c.drawText(l, (w - p.measureText(l)) / 2f, y, p)
+            y += 58f
+        }
+        if (book.author.isNotBlank()) {
+            val a = android.graphics.Paint(p).apply {
+                textSize = 30f
+                typeface = android.graphics.Typeface.SERIF
+                color = 0xCCF3EBDD.toInt()
+            }
+            y = h - 120f
+            lines(book.author, a, w - 100f).take(2).forEach { l ->
+                c.drawText(l, (w - a.measureText(l)) / 2f, y, a)
+                y += 40f
+            }
+        }
+        return bmp
+    }
+}

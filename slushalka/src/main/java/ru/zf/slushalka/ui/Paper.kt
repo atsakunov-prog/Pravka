@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -205,6 +206,11 @@ fun PaperSheet(
      */
     seeThrough: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    /**
+     * Стрелка «назад» в шапке, когда внутри листа своя глубина (страница героя
+     * в справочнике, поиск по смыслу): на шаг назад, а не закрыть весь лист.
+     */
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PaperTheme(app) {
@@ -296,7 +302,7 @@ fun PaperSheet(
                     .imePadding(),
             ) {
                 if (eink) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SheetHandle(eink = true) }
-                PaperHeader(icon, title, subtitle, actions, onClose)
+                PaperHeader(icon, title, subtitle, actions, onClose, onBack)
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -385,18 +391,30 @@ fun PaperHeader(
     subtitle: String?,
     actions: @Composable RowScope.() -> Unit = {},
     onClose: (() -> Unit)?,
+    onBack: (() -> Unit)? = null,
 ) {
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) {
+            // Слева - стрелка «назад», как в любом приложении (29.11.2026,
+            // владелец: «сверху поставить такие стрелочки, чтобы возвращаться
+            // в предыдущий экран»). Раньше слева стоял значок окна, а закрыть
+            // можно было только крестиком справа - его искали.
+            val back = onBack ?: onClose
+            if (back != null) {
+                PaperIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Назад", onClick = back)
+                Spacer(Modifier.width(4.dp))
+            } else if (icon != null) {
+                Spacer(Modifier.width(14.dp))
                 IconBadge(icon)
                 Spacer(Modifier.width(12.dp))
+            } else {
+                Spacer(Modifier.width(14.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         subtitle,
@@ -408,7 +426,6 @@ fun PaperHeader(
                 }
             }
             actions()
-            if (onClose != null) PaperIconButton(Icons.Default.Close, "Закрыть", onClick = onClose)
         }
         PaperRule()
     }
@@ -430,17 +447,25 @@ fun PaperScreen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PaperTheme(app) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding(),
+        // Цвет текста по умолчанию - бумажный. Без этого Text без явного цвета
+        // брал цвет темы приложения: в ночной теме светлый на светлой бумаге -
+        // «Спрашивали раньше» стояли пустыми карточками, заголовок еле виден
+        // (29.11.2026, скрин владельца).
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         ) {
-            PaperHeader(icon, title, subtitle, actions, onClose)
-            Column(Modifier.weight(1f).fillMaxWidth(), content = content)
-            Column(Modifier.fillMaxWidth(), content = bottom)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                PaperHeader(icon, title, subtitle, actions, onClose)
+                Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+                Column(Modifier.fillMaxWidth(), content = bottom)
+            }
         }
     }
 }
@@ -778,9 +803,11 @@ fun ChatInput(
     val c = MaterialTheme.colorScheme
     Column {
         PaperRule()
+        // Строка не липнет к низу экрана (29.11.2026): снизу воздух, поле выше и
+        // растёт до шести строк - длинный вопрос видно целиком.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
             PaperIconButton(Glyphs.Mic, if (listening) "Хватит" else "Сказать", active = listening, onClick = onMic)
             Spacer(Modifier.width(6.dp))
@@ -790,7 +817,9 @@ fun ChatInput(
                     .clip(RoundedCornerShape(22.dp))
                     .background(c.surfaceContainerHigh)
                     .border(if (LocalEink.current) 1.dp else 0.dp, c.outlineVariant, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) {
                     Text(if (listening) "Слушаю…" else placeholder, style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
@@ -800,7 +829,7 @@ fun ChatInput(
                     onValueChange = onValue,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface),
                     cursorBrush = SolidColor(c.onSurface),
-                    maxLines = 4,
+                    maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

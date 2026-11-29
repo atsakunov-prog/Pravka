@@ -213,9 +213,8 @@ fun SearchSheet(
         icon = Glyphs.ManageSearch,
         title = "Найти по смыслу",
         subtitle = "Только в прочитанном",
-        actions = {
-            PaperIconButton(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowLeft, "К поиску по словам") { meaning = false }
-        },
+        // Стрелка в шапке - к поиску по словам, а не закрыть лист.
+        onBack = { meaning = false },
     ) {
         @Suppress("NAME_SHADOWING") val c = MaterialTheme.colorScheme
         Spacer(Modifier.height(14.dp))

@@ -207,8 +207,11 @@ internal fun PagedBody(
         // Вниз, а не к ближайшему: место на странице меряется в целых
         // пикселях, и лишняя половина пикселя оборачивалась строкой, которая
         // на живой сборке срезалась нижним краем.
+        // И ещё два пикселя в запас: поля рисуются в dp и округляются каждое
+        // отдельно, колонка выходила на пиксель уже мерки - строка, влезавшая
+        // впритык, при рисовании переносилась, и низ полосы срезался.
         val widthPx = with(density) {
-            (maxWidth / halves - chrome.width - margins.width).toPx().toInt()
+            (maxWidth / halves - chrome.width - margins.width).toPx().toInt() - 2
         }
         // Высота полосы - целое число строк. Иначе остаток (доли строки)
         // копится по-разному на соседних страницах, и низ у них расходится:
@@ -870,13 +873,15 @@ private fun PageColumn(
         // Воздух у заголовка тянется первым. Если заголовка нет, остаток
         // раскладывается между абзацами, но не больше чем по строке на
         // промежуток: разгонка хороша в меру, иначе текст расползается.
+        // По пикселю на промежуток - в запас: dp складываются и округляются
+        // каждый по-своему, и лишний пиксель на десяти отбивках сдвигал низ.
         val stretch = with(density) {
-            if (headings > 0) (page.slack / headings).toDp() else 0.dp
+            if (headings > 0) ((page.slack - 2 * headings).coerceAtLeast(0) / headings).toDp() else 0.dp
         }
         val spread = with(density) {
             val gaps = page.pieces.size - 1
             if (headings > 0 || gaps < 1) 0.dp
-            else (page.slack / gaps).toDp().coerceAtMost(headingAir)
+            else ((page.slack - gaps).coerceAtLeast(0) / gaps).toDp().coerceAtMost(headingAir)
         }
         page.pieces.forEachIndexed { index, piece ->
             val pic = piece.picture
@@ -910,10 +915,15 @@ private fun PageColumn(
                             // заголовок должен висеть ближе к своему
                             // тексту, чем к чужому.
                             top = if (piece.heading && index > 0) headingAir + stretch / 3 else 0.dp,
+                            // Под последним куском отбивки нет (29.11.2026): разбивка
+                            // её не считала у абзаца, перенесённого на следующую
+                            // страницу, - и последняя строка срезалась на высоту
+                            // отбивки, а следующая страница начиналась после неё
+                            // («съедается строка», скрины владельца).
                             bottom = when {
                                 piece.heading -> headingAir + stretch * 2 / 3
                                 index < page.pieces.lastIndex -> gap + spread
-                                else -> gap
+                                else -> 0.dp
                             },
                         )
                         .then(

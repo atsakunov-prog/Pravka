@@ -2,6 +2,8 @@ package ru.zf.slushalka.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,7 +107,7 @@ class TextHits {
             val b = h.bounds ?: continue
             val l = h.layout ?: continue
             if (!b.contains(root)) continue
-            val at = h.start + l.getOffsetForPosition(root - b.topLeft)
+            val at = h.start + Justified.offsetAt(l, root - b.topLeft)
             if (prefer(h.start)) return at
             if (fallback == null) fallback = at
         }
@@ -125,11 +127,32 @@ class TextHits {
             val l = h.layout ?: continue
             val len = l.layoutInput.text.length
             if (at < h.start || at > h.start + len) continue
-            val r = l.getCursorRect((at - h.start).coerceIn(0, len)).translate(b.topLeft)
+            val o = (at - h.start).coerceIn(0, len)
+            val c = l.getCursorRect(o)
+            val x = Justified.xOf(l, o)
+            val r = Rect(x, c.top, x + c.width, c.bottom).translate(b.topLeft)
             if (prefer(h.start)) return r
             if (fallback == null) fallback = r
         }
         return fallback
+    }
+
+    /**
+     * Строка, в которой стоит знак [at]: края колонки текста, верх и низ строки -
+     * в координатах корня. Только куски на экране ([prefer]): номер заметки с
+     * соседней прозрачной страницы рисовать незачем.
+     */
+    fun lineBox(at: Int, prefer: (Int) -> Boolean): Rect? {
+        for (h in map.values) {
+            if (!prefer(h.start)) continue
+            val b = h.bounds ?: continue
+            val l = h.layout ?: continue
+            val len = l.layoutInput.text.length
+            if (at < h.start || at >= h.start + len) continue
+            val line = l.getLineForOffset((at - h.start).coerceIn(0, len))
+            return Rect(b.left, b.top + l.getLineTop(line), b.right, b.top + l.getLineBottom(line))
+        }
+        return null
     }
 
     /**
@@ -149,8 +172,8 @@ class TextHits {
             val y1 = (rect.top - b.top).coerceIn(0f, b.height)
             val x2 = (rect.right - b.left).coerceIn(0f, b.width)
             val y2 = (rect.bottom - b.top).coerceIn(0f, b.height)
-            val a = l.getOffsetForPosition(Offset(x1, y1))
-            val z = l.getOffsetForPosition(Offset(x2, y2))
+            val a = Justified.offsetAt(l, Offset(x1, y1))
+            val z = Justified.offsetAt(l, Offset(x2, y2))
             from = min(from, h.start + min(a, z))
             to = max(to, h.start + max(a, z))
         }
@@ -334,5 +357,146 @@ fun LassoLayer(
                 .background(palette.fg.copy(alpha = 0.88f))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
+    }
+}
+
+/** Номер заметки на полях: где кончается помеченный кусок, какой номер, что открыть. */
+class NoteMark(val at: Int, val number: Int, val id: Long)
+
+/**
+ * Номера заметок на полях (29.11.2026, владелец: «если рядом с чем-то есть
+ * заметка, показывать цифрой со степенью в рамке; нажимаешь - попадаешь в
+ * заметку»). Номер стоит у строки, где кончается помеченный кусок, справа от
+ * колонки текста - верхним индексом, в тонкой рамке. В сам текст он не
+ * вставляется: вставка сдвигала бы разбивку на страницы при каждой новой
+ * заметке. Нет места справа - встаёт у конца строки.
+ */
+@Composable
+fun NoteMarksLayer(
+    marks: List<NoteMark>,
+    hits: TextHits,
+    prefer: (Int) -> Boolean,
+    color: androidx.compose.ui.graphics.Color,
+    paper: androidx.compose.ui.graphics.Color,
+    onTap: (Long) -> Unit,
+) {
+    if (marks.isEmpty()) return
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var width by remember { mutableStateOf(0f) }
+    @Suppress("UNUSED_VARIABLE") val moved = hits.moves.intValue
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val boxW = with(density) { 15.dp.toPx() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned {
+                origin = it.positionInRoot()
+                width = it.size.width.toFloat()
+            },
+    ) {
+        // Два номера на одной строке - рядом, а не друг на друге.
+        val taken = HashMap<Int, Int>()
+        for (m in marks) {
+            val r = hits.lineBox(m.at, prefer) ?: continue
+            val lineKey = r.top.toInt()
+            val k = taken.getOrDefault(lineKey, 0)
+            taken[lineKey] = k + 1
+            var x = r.right + gapPx + k * (boxW + 2f) - origin.x
+            if (x + boxW > width - 2f) x = r.right - boxW * (k + 1) - origin.x
+            // Верхним индексом: рамка у верха строки, как сноска.
+            val y = r.top - origin.y
+            Box(
+                Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
+                    .size(width = if (m.number > 9) 21.dp else 15.dp, height = 15.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(paper.copy(alpha = 0.9f))
+                    .border(1.dp, color.copy(alpha = 0.8f), RoundedCornerShape(3.dp))
+                    .clickable { onTap(m.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    m.number.toString(),
+                    color = color,
+                    fontSize = 10.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * Места букв в строке, растянутой по ширине (29.11.2026).
+ *
+ * Раскладка Compose отдаёт места знаков так, будто строка не растянута:
+ * пробелы обычной ширины. А рисуется она растянутой - пробелы шире. На живой
+ * сборке (скрин владельца) капли выделения стояли левее слова, а долгое
+ * нажатие на «засыпал» выделяло «меня» - слово, что стояло бы под пальцем в
+ * нерастянутой строке. Здесь места пересчитываются так, как рисует Android:
+ * добавка ширины делится поровну между пробелами внутри строки.
+ *
+ * Поправка ставит себя сама: если места уже растянуты (на другой версии
+ * Android), конец строки и так у правого края - тогда ничего не трогаем.
+ * Последняя строка абзаца не растягивается - её тоже не трогаем.
+ */
+internal object Justified {
+
+    private class Line(val start: Int, val end: Int, val extra: Float)
+
+    /** Добавка на пробел в строке [line] или null - строка не растянута либо места уже верны. */
+    private fun lineOf(l: TextLayoutResult, line: Int): Line? {
+        if (l.layoutInput.style.textAlign != androidx.compose.ui.text.style.TextAlign.Justify) return null
+        if (line >= l.lineCount - 1) return null
+        val text = l.layoutInput.text.text
+        val s = l.getLineStart(line)
+        val e = l.getLineEnd(line, visibleEnd = true)
+        if (e <= s || e > text.length) return null
+        // Строка, кончающаяся переводом строки, - конец абзаца: не растягивается.
+        val hard = l.getLineEnd(line)
+        if (hard > 0 && hard <= text.length && text[hard - 1] == '\n') return null
+        val spaces = (s until e).count { text[it] == ' ' }
+        if (spaces == 0) return null
+        var right = l.getHorizontalPosition(e, usePrimaryDirection = true)
+        // Перенос внутри слова: дефис рисуется в конце строки, а знака в тексте нет.
+        if (e < text.length && text[e - 1].isLetter() && text[e].isLetter()) {
+            right += l.layoutInput.style.fontSize.value * l.layoutInput.density.fontScale * l.layoutInput.density.density * 0.33f
+        }
+        val width = l.size.width.toFloat()
+        val stretch = width - right
+        if (stretch < 1.5f) return null
+        return Line(s, e, stretch / spaces)
+    }
+
+    /** Место знака [offset] по горизонтали - как он нарисован. */
+    fun xOf(l: TextLayoutResult, offset: Int): Float {
+        val len = l.layoutInput.text.length
+        val o = offset.coerceIn(0, len)
+        val natural = l.getHorizontalPosition(o, usePrimaryDirection = true)
+        val line = l.getLineForOffset(o)
+        val j = lineOf(l, line) ?: return natural
+        val text = l.layoutInput.text.text
+        val before = (j.start until o.coerceAtMost(j.end)).count { text[it] == ' ' }
+        return natural + before * j.extra
+    }
+
+    /** Знак под точкой - как getOffsetForPosition, но по нарисованной строке. */
+    fun offsetAt(l: TextLayoutResult, pos: Offset): Int {
+        val line = l.getLineForVerticalPosition(pos.y)
+        val j = lineOf(l, line) ?: return l.getOffsetForPosition(pos)
+        // Ближайшая граница знаков в растянутой строке.
+        var best = j.start
+        var bestD = Float.MAX_VALUE
+        for (o in j.start..j.end) {
+            val d = kotlin.math.abs(xOf(l, o) - pos.x)
+            if (d < bestD) {
+                bestD = d
+                best = o
+            }
+        }
+        return best
     }
 }

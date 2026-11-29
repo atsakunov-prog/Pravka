@@ -1371,9 +1371,15 @@ class AppState(private val app: SlushalkaApp) {
         val asks = if (asksRev != pushedAsksRev) app.askLog.all() else null
         val notesRev = app.notes.revision.value
         val notes = if (notesRev != pushedNotesRev) app.notes.all() else null
+        // Журнал подходов - когда в нём новое: из журналов всех своих устройств
+        // складывается общая статистика (29.11.2026).
+        app.journal.saveNow()
+        val journalRev = app.journal.ownRev
+        val journal = if (journalRev != pushedJournalRev) app.journal.all() else null
         if (tree != null) {
             withContext(Dispatchers.IO) {
                 app.sync.pushPlaces(tree, p.profile, p.device, all)
+                if (journal != null) app.sync.pushJournal(tree, p.profile, p.device, journal)
                 app.sync.push(tree, p.profile, all)
                 if (asks != null) app.sync.pushAsks(tree, p.profile, asks)
                 if (notes != null) app.sync.pushNotes(tree, p.profile, notes)
@@ -1393,13 +1399,21 @@ class AppState(private val app: SlushalkaApp) {
             app.cloud.putText(path(PositionSync.PREFIX), PositionSync.positionsJson(p.profile, all))
             if (asks != null) app.cloud.putText(path(PositionSync.ASKS_PREFIX), PositionSync.asksJson(p.profile, asks))
             if (notes != null) app.cloud.putText(path(PositionSync.NOTES_PREFIX), PositionSync.notesJson(p.profile, notes))
-        }
+            if (journal != null) {
+                val sent = app.cloud.putTextAtomic(
+                    dir + "/" + PositionSync.journalFileName(p.profile, p.device),
+                    PositionSync.journalJson(p.profile, p.device, journal),
+                ).isSuccess
+                if (sent) pushedJournalRev = journalRev
+            }
+        } else if (journal != null && tree != null) pushedJournalRev = journalRev
         pushPending = !ok
         if (asks != null) pushedAsksRev = asksRev
         if (notes != null) pushedNotesRev = notesRev
         bump()
     }
 
+    private var pushedJournalRev = -1
     private var pushedAsksRev = -1
     private var pushedNotesRev = -1
 
@@ -1480,7 +1494,34 @@ class AppState(private val app: SlushalkaApp) {
         if (pushPending) app.positions.lastBook()?.let { schedulePush(it, 0) }
     }
 
+    /**
+     * Журналы подходов других своих устройств - в общую статистику. Свой файл
+     * (то же устройство) пропускается: своё и так здесь, свежее файла.
+     */
+    private suspend fun pullJournals(p: Settings.Prefs, tree: Uri?) {
+        val found = ArrayList<Pair<String, List<ru.zf.slushalka.stats.Session>>>()
+        if (tree != null) found += withContext(Dispatchers.IO) { app.sync.pullJournals(tree, p.profile) }
+        if (p.cloudReady && p.cloudSync && p.profile.isNotBlank()) {
+            val dir = ru.zf.slushalka.data.Cloud.SYNC_DIR
+            app.cloud.list(dir).getOrNull().orEmpty()
+                .filter { !it.dir && PositionSync.isJournalOf(it.name, p.profile) }
+                .forEach { item ->
+                    app.cloud.getText("$dir/${item.name}").getOrNull()?.let(PositionSync::parseJournal)?.let { found += it }
+                }
+        }
+        val own = PositionSync.journalFileName(p.profile, p.device)
+        found
+            .filter { (device, _) -> PositionSync.journalFileName(p.profile, device) != own }
+            .groupBy { it.first }
+            // Один файл на устройство, но папка и облако могут дать оба - берём длиннейший.
+            .forEach { (device, copies) ->
+                val list = copies.maxByOrNull { it.second.size }?.second.orEmpty()
+                app.journal.adoptOthers(device, list.map { it.copy(bookId = canonicalOf(it.bookId)) })
+            }
+    }
+
     private suspend fun pullAsksAndNotes(p: Settings.Prefs, tree: Uri?) {
+        runCatching { pullJournals(p, tree) }
         // Вопросы, заданные с другого устройства, - в свою историю.
         if (tree != null) {
             val asks = withContext(Dispatchers.IO) { app.sync.pullAsks(tree, p.profile) }

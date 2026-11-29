@@ -21,6 +21,17 @@ import java.util.Locale
  */
 class Speaker(private val context: Context) {
 
+    /**
+     * Голос сервера (29.11.2026, владелец: «если получил ответ от ИИ, то вслух -
+     * это не ттс телефона, а ттс через сервер»): ответ читает тот же голос с
+     * полки, что и книги без записи. Свой экземпляр, не тот, что у озвучки
+     * книги: вопрос задают посреди чтения, и сессия книги не должна рваться.
+     * Сервер молчит или не наш - читает синтез телефона, как раньше.
+     */
+    var server: ServerVoice? = null
+    var rate: () -> Float = { 1f }
+    @Volatile private var serverOn = false
+
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
@@ -95,6 +106,45 @@ class Speaker(private val context: Context) {
         // читаем: «звёздочка Эраст звёздочка» звучит дико.
         val clean = text.replace(Regex("[*#`_]+"), "").trim()
         if (clean.isBlank()) return done()
+        val voice = server
+        if (voice != null && voice.available()) {
+            speakServer(voice, clean, done)
+            return
+        }
+        speakPhone(clean, done)
+    }
+
+    /** Голосом сервера: абзацы по очереди; сбой - тот же текст синтезом телефона. */
+    private fun speakServer(voice: ServerVoice, clean: String, done: () -> Unit) {
+        runCatching { tts?.stop() }
+        val parts = clean.split(Regex("\\n\\s*\\n|\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+        serverOn = true
+        voice.start(
+            ServerVoice.Items { parts.getOrNull(it) },
+            rate(),
+            object : ServerVoice.Listener {
+                override fun onPlaying(item: Int, from: Int, to: Int, done: Float) {}
+                override fun onPreparing(on: Boolean) {}
+                override fun onFinished() {
+                    main.post {
+                        if (!serverOn) return@post
+                        serverOn = false
+                        voice.stop()
+                        done()
+                    }
+                }
+                override fun onFailed(message: String, retry: Boolean) {
+                    main.post {
+                        if (!serverOn) return@post
+                        serverOn = false
+                        speakPhone(clean, done)
+                    }
+                }
+            },
+        )
+    }
+
+    private fun speakPhone(clean: String, done: () -> Unit) {
         main.removeCallbacks(idleRelease)
         val t = tts
         if (t == null || !ready) {
@@ -108,7 +158,7 @@ class Speaker(private val context: Context) {
         scheduleRelease()
     }
 
-    val isSpeaking: Boolean get() = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+    val isSpeaking: Boolean get() = serverOn || runCatching { tts?.isSpeaking == true }.getOrDefault(false)
 
     fun stop() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -117,6 +167,10 @@ class Speaker(private val context: Context) {
         }
         onDone = null
         pending = null
+        if (serverOn) {
+            serverOn = false
+            server?.stop()
+        }
         runCatching { tts?.stop() }
         if (tts != null) scheduleRelease()
     }

@@ -10,7 +10,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
 
 - `slushalka/src/main/java/ru/zf/slushalka/`
   - `SlushalkaApp.kt` — сервис-локатор; `MainActivity.kt` — экраны.
-  - `player/` — Media3, служба воспроизведения; **пульт мини-плеера**
+  - `player/` — Media3, служба воспроизведения (обложка в шторке у книги без
+    файла обложки — байтами, `PlayerHolder.loadFallbackArt` + `SystemArt`);
+    **пульт мини-плеера**
     `Listening.kt` (29.11.2026: запись книги или голос — одним видом, абзац и
     глава назад/вперёд; абзац у записи — по разметке, глава — файл);
     **пересказы 15/30/60 голосом** `Retelling.kt` (текст из разбора — книгой из
@@ -84,6 +86,20 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     медиане страниц. Перо — `Pen.kt` (`penInput` первым проходом над телом,
     `PenStroke.closed/vertical`, разбор — `penStroke` в `ReaderScreen`,
     `Prefs.readerPen`). Переход к прежнему якорю — `anchorSeq` в `PagedBody`.
+  - Читалка, вечер 29.11.2026: при озвучке и записи внизу — `MiniPlayer`
+    (`onClose`/`onPlayPause` с поправками читалки); места букв в растянутой
+    строке — `Justified` в `Lasso.kt` (Compose отдаёт их нерастянутыми:
+    капли и долгое нажатие промахивались); номера заметок на полях —
+    `NoteMarksLayer` + `TextHits.lineBox`; под последним куском страницы
+    отбивки нет (`PageColumn`), ширина набора меряется на 2 px уже — иначе
+    срезалась нижняя строка; лист «Заметки и вопросы» — вкладки и выгрузка
+    с вопросами (`Share.notesDocx(asks)`); ответ вслух — `Speaker.server`.
+  - Листы и окна на бумаге: слева стрелка «назад» (`PaperHeader`), глубина
+    внутри листа — `PaperSheet(onBack)`; `PaperScreen` задаёт
+    `LocalContentColor` бумаги (без него текст брал цвет ночной темы).
+  - Журнал подходов со всех устройств: `журнал-<имя>@<устройство>.json`
+    (`PositionSync.journal*`, `AppState.pullJournals`), статистика —
+    `Journal.everywhere()`.
   - Читалка с 29.11.2026: внизу четыре кнопки (Слушать · Спросить ·
     Справочник · Заметки), «назад» по `backToPlayer`; **запись поверх текста** —
     `recordOn`/`recordRange`/`listenHere()` в `ReaderScreen` (подсветка и
@@ -265,7 +281,10 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     быстрое меню `QuickSheet`, своя полка устройства `Prefs.shelfOnly*`; на
     e-ink — `EinkHome` + `PagedShelf` страницами; куски — `ShelfViews.kt`:
     `CleanCover`, `ShelfTile`, `ShelfRow`, `StackTile`, `HeroCard`, `NowMini`;
-    мини-плеер — `MiniPlayer.kt`, внизу полки и карточки), **карточка книги**
+    мини-плеер — `MiniPlayer.kt`, внизу полки и карточки; вечер 29.11 —
+    «Читаю» списком `NowList`, книги объёмом `BookBody` (срез страниц по
+    `pagesGuess`, ленточка на месте чтения, наклон), деревянные полки
+    `Prefs.shelfWood` — `ShelfBooks.kt`), **карточка книги**
     (`BookCard.kt`, с 16.11.2026: тап по книге на полке, «О книге» в меню
     читалки — `cardRequest` в `MainActivity`; «Читать» — `readBook`, читалкой
     и у книги со звуком, «назад» — на полку, `readerBack`; «Слушать» —

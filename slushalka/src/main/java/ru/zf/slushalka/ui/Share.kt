@@ -40,7 +40,13 @@ object Share {
      * курсивом с отступом, мысль под цитатой. С конспектом ([digest]) - его
      * текст: «# » - заголовок, «> » - цитата, остальное - абзацы.
      */
-    fun notesDocx(text: BookText, title: String, notes: List<Note>, digest: String?): List<Docx.Para> = buildList {
+    fun notesDocx(
+        text: BookText,
+        title: String,
+        notes: List<Note>,
+        digest: String?,
+        asks: List<ru.zf.slushalka.data.Ask> = emptyList(),
+    ): List<Docx.Para> = buildList {
         add(Docx.Para(title, Docx.Style.TITLE))
         add(
             Docx.Para(
@@ -60,6 +66,7 @@ object Share {
                     else -> add(Docx.Para(line.trim()))
                 }
             }
+            addAsks(asks)
             return@buildList
         }
         var chapter = -1
@@ -71,6 +78,17 @@ object Share {
             }
             add(Docx.Para("«${n.quote.trim()}»", Docx.Style.QUOTE))
             if (n.text.isNotBlank()) add(Docx.Para(n.text.trim()))
+        }
+        addAsks(asks)
+    }
+
+    /** Вопросы и ответы по книге - отдельным разделом в конце (29.11.2026). */
+    private fun MutableList<Docx.Para>.addAsks(asks: List<ru.zf.slushalka.data.Ask>) {
+        if (asks.isEmpty()) return
+        add(Docx.Para("Вопросы и ответы", Docx.Style.HEADING))
+        asks.forEach { a ->
+            add(Docx.Para(a.question.trim(), Docx.Style.QUOTE))
+            a.answer.trim().split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() }.forEach { add(Docx.Para(it.trim())) }
         }
     }
 }

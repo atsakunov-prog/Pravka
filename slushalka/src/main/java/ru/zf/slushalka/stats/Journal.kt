@@ -91,6 +91,17 @@ data class Session(
 class Journal(context: Context) {
 
     private val file = File(context.filesDir, "journal.json")
+    /**
+     * Подходы других своих устройств (29.11.2026, владелец: «статистику чтения
+     * надо собирать из всех устройств»): каждое устройство пишет свой журнал
+     * файлом `журнал-<имя>@<устройство>.json` рядом с местами, здесь лежит
+     * последний принятый с каждого. Свой журнал - [closed], он не смешивается.
+     */
+    private val othersFile = File(context.filesDir, "journal-others.json")
+    private val others = HashMap<String, List<Session>>()
+    /** Растёт, когда меняются СВОИ подходы: по нему решается, слать ли журнал. */
+    @Volatile var ownRev = 0
+        private set
     private val closed = ArrayList<Session>()
     private var open: Session? = null
     /** Дело идёт: между этим и следующим событием время засчитывается. */
@@ -109,6 +120,13 @@ class Journal(context: Context) {
             val arr = root.optJSONArray("sessions") ?: JSONArray()
             for (i in 0 until arr.length()) closed.add(Session.fromJson(arr.getJSONObject(i)))
             root.optJSONObject("open")?.let { open = Session.fromJson(it) }
+        }
+        Store.readOrQuarantine(othersFile) { text ->
+            val root = JSONObject(text)
+            root.keys().forEach { device ->
+                val arr = root.optJSONArray(device) ?: return@forEach
+                others[device] = (0 until arr.length()).map { Session.fromJson(arr.getJSONObject(it)) }
+            }
         }
         // Процесс поднялся заново - значит, в момент его смерти ничто не играло
         // и не листалось. Незакрытый подход ждёт продолжения, но время не идёт.
@@ -204,6 +222,31 @@ class Journal(context: Context) {
             while (closed.size > MAX_SESSIONS) closed.removeAt(0)
         }
         dirty = true
+        ownRev++
+        _rev.value = _rev.value + 1
+    }
+
+    /** Свои подходы и подходы других своих устройств - для статистики. */
+    @Synchronized
+    fun everywhere(): List<Session> {
+        val out = ArrayList(all())
+        others.values.forEach { out.addAll(it) }
+        return out
+    }
+
+    /** С каких ещё устройств есть подходы. */
+    @Synchronized
+    fun devices(): List<String> = others.filterValues { it.isNotEmpty() }.keys.sorted()
+
+    /** Журнал другого своего устройства - целиком вместо прежнего. */
+    @Synchronized
+    fun adoptOthers(device: String, sessions: List<Session>) {
+        if (device.isBlank() || others[device] == sessions) return
+        others[device] = sessions
+        val snapshot = JSONObject().apply {
+            others.forEach { (d, list) -> put(d, JSONArray().apply { list.forEach { put(it.toJson()) } }) }
+        }.toString()
+        Store.post { Store.writeAtomic(othersFile, snapshot) }
         _rev.value = _rev.value + 1
     }
 
@@ -232,6 +275,7 @@ class Journal(context: Context) {
             any = true
         }
         if (!any) return false
+        ownRev++
         dirty = true
         _rev.value = _rev.value + 1
         persistMaybe(System.currentTimeMillis(), force = true)

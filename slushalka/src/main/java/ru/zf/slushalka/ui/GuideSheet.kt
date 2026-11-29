@@ -189,11 +189,8 @@ fun GuideSheet(
         // во весь экран смотрелось бы пустым.
         tall = filled,
         scroll = !filled,
-        actions = {
-            if (detailTitle != null) {
-                PaperIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Назад") { back() }
-            }
-        },
+        // Со страницы героя или места стрелка в шапке ведёт на шаг назад.
+        onBack = if (detailTitle != null) { { back() } } else null,
     ) {
         if (b == null || t == null) {
             PaperBusy("Текст книги ещё разбирается…")

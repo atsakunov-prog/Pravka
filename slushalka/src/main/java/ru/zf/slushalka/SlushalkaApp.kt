@@ -108,6 +108,9 @@ class SlushalkaApp : Application() {
         nightVoice = ru.zf.slushalka.data.NightVoice(settings, bookDir, server)
         updater = Updater(this, settings)
         speaker = Speaker(this)
+        // Ответы вслух - голосом сервера (своя сессия, не книжная), темп - как у озвучки.
+        speaker.server = ru.zf.slushalka.speech.ServerVoice(settings)
+        speaker.rate = { settings.now().ttsRate }
         recognizer = ChunkRecognizer(this)
         val claude = ClaudeClient(settings, gate)
         ask = AskEngine(settings, claude, askLog)

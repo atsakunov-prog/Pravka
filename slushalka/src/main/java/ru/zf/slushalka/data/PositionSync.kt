@@ -77,6 +77,25 @@ class PositionSync(private val context: Context) {
     fun pullNotes(treeUri: Uri, profile: String): Map<String, List<Note>>? =
         if (profile.isBlank()) null else read(treeUri, fileName(NOTES_PREFIX, profile))?.let(::parseNotes)
 
+    /** Свой журнал подходов - своим файлом устройства. */
+    fun pushJournal(treeUri: Uri, profile: String, device: String, sessions: List<ru.zf.slushalka.stats.Session>) {
+        if (profile.isBlank()) return
+        write(treeUri, journalFileName(profile, device), journalJson(profile, device, sessions))
+    }
+
+    /** Журналы всех своих устройств из папки синхронизации (своё тоже - отсеет читающий). */
+    fun pullJournals(treeUri: Uri, profile: String): List<Pair<String, List<ru.zf.slushalka.stats.Session>>> = runCatching {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val dirId = findChild(treeUri, rootId, DIR) ?: return emptyList()
+        children(treeUri, dirId)
+            .filter { isJournalOf(it.second, profile) }
+            .mapNotNull { (docId, _) ->
+                context.contentResolver.openInputStream(documentUri(treeUri, docId))
+                    ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    ?.let(::parseJournal)
+            }
+    }.getOrDefault(emptyList())
+
     /** Свои места из папки синхронизации - со всех своих устройств; чужие дорожки не читаются. */
     fun pull(treeUri: Uri, profile: String): List<Remote> = runCatching {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -174,6 +193,38 @@ class PositionSync(private val context: Context) {
         }
 
         fun isPlaces(name: String): Boolean = name.startsWith(PLACES_PREFIX) && name.endsWith(".json")
+
+        /**
+         * Журнал подходов одного человека на одном устройстве (29.11.2026):
+         * «журнал-Саша@Pixel 9.json». Один писатель, как у файла мест; читающий
+         * складывает журналы всех своих устройств в одну статистику.
+         */
+        const val JOURNAL_PREFIX = "журнал-"
+
+        fun journalFileName(profile: String, device: String): String =
+            JOURNAL_PREFIX + placesFileName(profile, device).removePrefix(PLACES_PREFIX)
+
+        fun isJournalOf(name: String, profile: String): Boolean {
+            if (profile.isBlank()) return false
+            val head = journalFileName(profile, "x").substringBefore('@') + "@"
+            return name.startsWith(head, ignoreCase = true) && name.endsWith(".json")
+        }
+
+        fun journalJson(profile: String, device: String, sessions: List<ru.zf.slushalka.stats.Session>): String =
+            JSONObject().apply {
+                put("v", 1)
+                put("profile", profile)
+                put("device", device)
+                put("at", System.currentTimeMillis())
+                put("sessions", JSONArray().apply { sessions.forEach { put(it.toJson()) } })
+            }.toString()
+
+        /** Устройство и его подходы; null - файл не журнал. */
+        fun parseJournal(text: String): Pair<String, List<ru.zf.slushalka.stats.Session>>? = runCatching {
+            val o = JSONObject(text)
+            val arr = o.optJSONArray("sessions") ?: return null
+            o.optString("device") to (0 until arr.length()).map { ru.zf.slushalka.stats.Session.fromJson(arr.getJSONObject(it)) }
+        }.getOrNull()
 
         /**
          * Файл мест этого человека - с любого его устройства, или прежний его

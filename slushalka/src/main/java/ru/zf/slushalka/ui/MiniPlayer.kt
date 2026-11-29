@@ -42,7 +42,14 @@ import ru.zf.slushalka.player.Listening
  * Крестик - замолчать и убрать полоску.
  */
 @Composable
-fun MiniPlayer(app: SlushalkaApp, onOpen: (Listening.Now) -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(
+    app: SlushalkaApp,
+    onOpen: (Listening.Now) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Читалка (29.11.2026): тот же плеер внизу книги; крестик и пуск - со своими поправками. */
+    onClose: (() -> Unit)? = null,
+    onPlayPause: (() -> Unit)? = null,
+) {
     val now by app.listening.now.collectAsState()
     val n = now ?: return
     val prefs by app.state.prefs.collectAsState()
@@ -85,7 +92,7 @@ fun MiniPlayer(app: SlushalkaApp, onOpen: (Listening.Now) -> Unit, modifier: Mod
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { app.listening.close() }) {
+                IconButton(onClick = { onClose?.invoke() ?: app.listening.close() }) {
                     Icon(Icons.Default.Close, contentDescription = "Остановить и убрать", tint = c.onSurfaceVariant)
                 }
             }
@@ -98,7 +105,7 @@ fun MiniPlayer(app: SlushalkaApp, onOpen: (Listening.Now) -> Unit, modifier: Mod
                 MiniKey(Glyphs.FastRewind, if (n.paragraphs) "Абзац назад" else "15 секунд назад", if (n.paragraphs) "абзац" else "15 с") {
                     app.listening.paragraph(-1)
                 }
-                PlayPauseButton(n.playing || n.loading, size = 44.dp) { app.listening.playPause() }
+                PlayPauseButton(n.playing || n.loading, size = 44.dp) { onPlayPause?.invoke() ?: app.listening.playPause() }
                 MiniKey(Glyphs.FastForward, if (n.paragraphs) "Абзац вперёд" else "15 секунд вперёд", if (n.paragraphs) "абзац" else "15 с") {
                     app.listening.paragraph(+1)
                 }

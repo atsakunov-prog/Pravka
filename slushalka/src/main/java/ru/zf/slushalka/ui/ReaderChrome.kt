@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -785,27 +786,27 @@ fun NotesSheet(
     var error by remember { mutableStateOf<String?>(null) }
     val book = app.state.current.value
 
-    /** Пометки (или конспект) - в Word и сразу отдать: почта, мессенджер, Диск. */
-    fun toWord(digest: String?) {
+    /** Пометки и вопросы (или конспект) - в Word и сразу отдать: почта, мессенджер, Диск. */
+    fun toWord(digest: String?, asks: List<ru.zf.slushalka.data.Ask>) {
         val file = Share.file(context, (if (digest != null) "Конспект - " else "Заметки - ") + title + ".docx")
-        ru.zf.slushalka.data.Docx.write(file, Share.notesDocx(text, title, notes, digest))
+        ru.zf.slushalka.data.Docx.write(file, Share.notesDocx(text, title, notes.filter { !it.bookmark }, digest, asks))
         Share.send(context, file, Share.DOCX, (if (digest != null) "Конспект: " else "Заметки: ") + title)
     }
 
-    fun digest() {
+    fun digest(asks: List<ru.zf.slushalka.data.Ask>) {
         val b = book ?: return
         busy = "Claude собирает конспект…"
         error = null
         scope.launch {
-            app.ask.digest(b, text, notes)
-                .onSuccess { (digest, _) -> toWord(digest) }
+            app.ask.digest(b, text, notes.filter { !it.bookmark })
+                .onSuccess { (digest, _) -> toWord(digest, asks) }
                 .onFailure { error = it.message ?: "Не вышло" }
             busy = null
         }
     }
 
-    fun asText() {
-        val body = notesAsText(text, notes, title)
+    fun asText(asks: List<ru.zf.slushalka.data.Ask>) {
+        val body = notesAsText(text, notes.filter { !it.bookmark }, title, asks)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Заметки: $title")
@@ -814,13 +815,22 @@ fun NotesSheet(
         runCatching { context.startActivity(Intent.createChooser(send, "Поделиться заметками")) }
     }
 
+    // Вопросы и ответы по книге - тут же (29.11.2026, владелец: «где-то иметь
+    // возможность посмотреть и выгрузить все выделения, заметки, а также все
+    // вопросы и ответы по книге»). Маркеры - отдельно от заметок со словами.
+    val asks = remember(book?.id) { book?.let { app.askLog.of(it.id) }.orEmpty().filter { it.answer.isNotBlank() } }
+    val written = notes.filter { !it.bookmark && it.text.isNotBlank() }
+    val markers = notes.filter { !it.bookmark && it.text.isBlank() }
+    var tab by remember { mutableStateOf(if (written.isEmpty() && markers.isEmpty() && asks.isNotEmpty()) 2 else if (written.isEmpty() && markers.isNotEmpty()) 1 else 0) }
+    val empty = written.isEmpty() && markers.isEmpty() && asks.isEmpty()
+
     PaperSheet(
         app = app,
         onClose = onClose,
         icon = Glyphs.EditNote,
-        title = "Заметки",
-        subtitle = if (notes.isEmpty()) title else "$title · ${notes.size}",
-        tall = notes.size > 4,
+        title = "Заметки и вопросы",
+        subtitle = title,
+        tall = !empty,
         scroll = false,
     ) {
         if (onNewPage != null) {
@@ -832,52 +842,82 @@ fun NotesSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) { onNewPage() }
         }
-        if (notes.isEmpty()) {
+        if (empty) {
             Spacer(Modifier.height(16.dp))
             PaperNote(
                 "Пока пусто. «Заметка о странице» - мысль об этой странице. Или зажми слово, веди палец до " +
-                    "конца куска и нажми «Заметка» - или «Маркер», чтобы просто отметить. Заметку можно надиктовать.",
+                    "конца куска и нажми «Заметка» - или «Маркер», чтобы просто отметить. Заметку можно надиктовать. " +
+                    "Вопросы, заданные о книге, тоже соберутся здесь.",
             )
             return@PaperSheet
         }
-        // Выгрузки - одной строкой кнопок под шапкой: что сделать со всеми разом.
+        // Выгрузки - одной строкой кнопок под шапкой: всё разом - заметки,
+        // маркеры и вопросы с ответами.
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PaperButton("В Word", icon = Glyphs.Notes, enabled = busy == null, modifier = Modifier.weight(1f)) { toWord(null) }
-            PaperButton("Конспект", icon = Glyphs.AutoAwesome, enabled = busy == null && book != null, modifier = Modifier.weight(1f)) { digest() }
-            PaperButton("Текстом", icon = Icons.Default.Share, enabled = busy == null, modifier = Modifier.weight(1f)) { asText() }
+            PaperButton("В Word", icon = Glyphs.Notes, enabled = busy == null, modifier = Modifier.weight(1f)) { toWord(null, asks) }
+            PaperButton("Конспект", icon = Glyphs.AutoAwesome, enabled = busy == null && book != null && notes.isNotEmpty(), modifier = Modifier.weight(1f)) { digest(asks) }
+            PaperButton("Текстом", icon = Icons.Default.Share, enabled = busy == null, modifier = Modifier.weight(1f)) { asText(asks) }
         }
         busy?.let { PaperBusy(it) }
         error?.let { PaperError(it) }
-        if (busy == null) {
-            PaperNote(
-                "«В Word» - заметки как есть. «Конспект» - Claude свяжет цитаты и твои мысли в текст по главам.",
-                Modifier.padding(top = 8.dp),
-            )
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaperChip("Заметки · ${written.size}", selected = tab == 0) { tab = 0 }
+            PaperChip("Маркеры · ${markers.size}", selected = tab == 1) { tab = 1 }
+            PaperChip("Вопросы · ${asks.size}", selected = tab == 2) { tab = 2 }
         }
         Spacer(Modifier.height(8.dp))
+        val shown = if (tab == 0) written else markers
         LazyColumn(
-            Modifier.fillMaxWidth().then(if (notes.size > 4) Modifier.weight(1f) else Modifier.heightIn(max = 560.dp)),
+            Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(notes, key = { it.id }) { n ->
-                PaperCard(onClick = { onGo(n) }) {
-                    PaperQuote(n.quote, maxLines = 3)
-                    if (n.text.isNotBlank()) {
+            if (tab == 2) {
+                if (asks.isEmpty()) item { PaperNote("Вопросов по этой книге ещё не было.") }
+                items(asks.reversed(), key = { "a" + it.at }) { a ->
+                    var open by remember(a.at) { mutableStateOf(false) }
+                    PaperCard(onClick = { open = !open }) {
+                        Text(a.question, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(4.dp))
-                        Text(n.text, style = MaterialTheme.typography.bodyLarge)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text.chapterAt(n.start)?.title?.takeIf { it.isNotBlank() }
-                                ?.let { "$it · " }.orEmpty() + "${percentOf(text, n.start)}%",
+                            a.answer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = if (open) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            formatDate(a.at) + (if (a.absMs > 0) " · на ${formatClock(a.absMs)}" else ""),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.padding(top = 4.dp),
                         )
-                        MiniAction(Icons.Default.Edit, "Править") { onEdit(n) }
+                    }
+                }
+            } else {
+                if (shown.isEmpty()) item {
+                    PaperNote(if (tab == 0) "Заметок со словами пока нет." else "Маркеров пока нет: выдели кусок и нажми «Маркер».")
+                }
+                items(shown.sortedBy { it.start }, key = { it.id }) { n ->
+                    PaperCard(onClick = { onGo(n) }) {
+                        PaperQuote(n.quote, maxLines = 3)
+                        if (n.text.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(n.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text.chapterAt(n.start)?.title?.takeIf { it.isNotBlank() }
+                                    ?.let { "$it · " }.orEmpty() + "${percentOf(text, n.start)}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            MiniAction(Icons.Default.Edit, "Править") { onEdit(n) }
+                        }
                     }
                 }
             }
@@ -889,14 +929,21 @@ private fun percentOf(text: BookText, at: Int): Int =
     (at * 100L / text.length.coerceAtLeast(1)).toInt().coerceIn(0, 100)
 
 /** Пометки простым текстом - в мессенджер, в заметки, себе на почту. */
-fun notesAsText(text: BookText, notes: List<Note>, title: String): String = buildString {
+fun notesAsText(text: BookText, notes: List<Note>, title: String, asks: List<ru.zf.slushalka.data.Ask> = emptyList()): String = buildString {
     append(title)
     if (text.author.isNotBlank()) append(" — ").append(text.author)
     append("\n\n")
-    notes.forEach { n ->
+    notes.sortedBy { it.start }.forEach { n ->
         text.chapterAt(n.start)?.title?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
         append("«").append(n.quote.trim()).append("»\n")
         if (n.text.isNotBlank()) append("— ").append(n.text.trim()).append('\n')
         append('\n')
+    }
+    if (asks.isNotEmpty()) {
+        append("ВОПРОСЫ И ОТВЕТЫ\n\n")
+        asks.forEach { a ->
+            append("— ").append(a.question.trim()).append('\n')
+            append(a.answer.trim()).append("\n\n")
+        }
     }
 }.trimEnd()

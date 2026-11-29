@@ -604,6 +604,8 @@ fun ReaderScreen(
 
     /** Слушать с этой страницы: запись - тут же, поверх текста; без записи - голос сервера. */
     fun listenHere(from: Int = readPlace()) {
+        // Плеер внизу всплывает сразу (29.11.2026): видно, что голос пошёл и где пауза.
+        bars = true
         if (bk.hasAudio) {
             recordHere = true
             state.listenFrom(from)
@@ -961,7 +963,7 @@ fun ReaderScreen(
     // Темп чтения - из журнала подходов: «до конца главы ≈12 мин».
     val readCpm by androidx.compose.runtime.produceState<Double?>(null, bk.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching { ru.zf.slushalka.stats.Stats.report(app.journal.all()).readCpm }.getOrNull()
+            runCatching { ru.zf.slushalka.stats.Stats.report(app.journal.everywhere()).readCpm }.getOrNull()
         }
     }
 
@@ -1039,6 +1041,27 @@ fun ReaderScreen(
                     .padding(end = maxOf(card.side, 12.dp) + 6.dp)
                     .offset(y = (-4).dp)
                     .size(width = 20.dp, height = 30.dp),
+            )
+        }
+
+        // Номера заметок на полях (29.11.2026): тап - сама заметка.
+        if (selection == null) {
+            val numbered = remember(notes) {
+                notes.filter { !it.bookmark && it.text.isNotBlank() }.sortedBy { it.start }
+                    .mapIndexed { i, n -> NoteMark((n.end - 1).coerceAtLeast(n.start), i + 1, n.id) }
+            }
+            NoteMarksLayer(
+                marks = numbered,
+                hits = hits,
+                prefer = ::onScreen,
+                color = if (eink) palette.fg else selectionColor.copy(alpha = 1f),
+                paper = palette.bg,
+                onTap = { id ->
+                    notes.firstOrNull { it.id == id }?.let {
+                        editing = it
+                        editingByVoice = false
+                    }
+                },
             )
         }
 
@@ -1177,7 +1200,31 @@ fun ReaderScreen(
                         bottom = maxOf(card.bottom, BAR_INSET),
                     ),
             ) {
-                BarCard(palette, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                // Озвучка или запись идут - внизу тот же мини-плеер, что на полке и в
+                // карточке (29.11.2026, владелец: «должен внизу вылезать плеер такой
+                // же, как если вышел из книги»): абзац и глава назад-вперёд, пауза.
+                if (selection == null && (recordOn || speakingHere)) MiniPlayer(
+                    app,
+                    onOpen = { n -> if (n.kind == ru.zf.slushalka.player.Listening.Kind.RECORD) onListen() },
+                    onClose = {
+                        if (recordOn) {
+                            if (play.playing) app.player.playPause()
+                            recordHere = false
+                        } else app.readAloud.stop()
+                    },
+                    onPlayPause = {
+                        if (recordOn) {
+                            // На паузе дочитал глазами дальше - запись продолжает с этой страницы.
+                            val at = recordChar ?: align?.charAt(play.absMs)
+                            if (!play.playing && at != null && !visible(at)) listenHere() else app.player.playPause()
+                        } else {
+                            // То же у голоса (28.11.2026: «поставить на паузу и сразу продолжить там
+                            // читать»): с этой страницы, а не с фразы, на которой замолчал.
+                            if (!speech.speaking && !visible(speech.charOffset)) app.readAloud.start(bk, t, readPlace())
+                            else app.readAloud.playPause()
+                        }
+                    },
+                ) else BarCard(palette, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                     val sel = selection
                     when {
                         sel != null -> SelectionBar(
@@ -1213,57 +1260,6 @@ fun ReaderScreen(
                             onMore = { showMore = true },
                             onClear = { selection = null },
                         )
-
-                        recordOn -> {
-                            // Запись играет поверх текста: абзац назад и вперёд по разметке,
-                            // пауза, скорость, экран плеера, выключить.
-                            BookProgress(t, offset, palette, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                TextButton(onClick = { app.listening.paragraph(-1) }) { Text("‹ абзац", color = palette.fg) }
-                                PlayPauseButton(play.playing, size = 46.dp) {
-                                    // На паузе дочитал глазами дальше - запись продолжает с этой страницы.
-                                    val at = recordChar ?: align?.charAt(play.absMs)
-                                    if (!play.playing && at != null && !visible(at)) listenHere() else app.player.playPause()
-                                }
-                                TextButton(onClick = { app.listening.paragraph(+1) }) { Text("абзац ›", color = palette.fg) }
-                                Spacer(Modifier.weight(1f))
-                                BarIcon(Glyphs.Headphones, "Экран плеера", palette) { onListen() }
-                                TextButton(onClick = {
-                                    if (play.playing) app.player.playPause()
-                                    recordHere = false
-                                }) { Text("Стоп", color = palette.fg) }
-                            }
-                        }
-
-                        speakingHere -> {
-                            // Озвучка идёт: вместо кнопок - управление ею. Абзац назад и
-                            // вперёд, пауза, темп, выключить.
-                            BookProgress(t, offset, palette, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                TextButton(onClick = { app.readAloud.skip(-1) }) { Text("‹ абзац", color = palette.fg) }
-                                PlayPauseButton(speech.speaking, size = 46.dp) {
-                                    // На паузе дочитал глазами дальше (28.11.2026: «поставить на паузу и
-                                    // сразу продолжить там читать») - голос продолжает с этой страницы, а не
-                                    // возвращает назад, к фразе, на которой замолчал.
-                                    if (!speech.speaking && !visible(speech.charOffset)) app.readAloud.start(bk, t, readPlace())
-                                    else app.readAloud.playPause()
-                                }
-                                TextButton(onClick = { app.readAloud.skip(+1) }) { Text("абзац ›", color = palette.fg) }
-                                Spacer(Modifier.weight(1f))
-                                SpeedButton(speech.rate, size = 40.dp) { showRate = true }
-                                TextButton(onClick = { app.readAloud.stop() }) { Text("Стоп", color = palette.fg) }
-                            }
-                            if (speech.preparing) Text("Готовлю голос…", color = palette.dim, fontSize = 12.sp)
-                            speech.error?.let { err -> Text(err, color = palette.dim, fontSize = 12.sp) }
-                        }
 
                         else -> {
                             Row(
@@ -1801,9 +1797,14 @@ private fun ColumnScope.SelectionBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        // Копия - значком у «Снять»: «Ещё» убрано (29.11.2026, владелец: «это
+        // "Еще" надо убрать»), а без копии выделение теряло бы полезное.
+        BarIcon(Glyphs.ContentCopy, "Копировать", palette, onClick = onCopy)
         TextButton(onClick = onClear) { Text("Снять", color = palette.fg, fontSize = 12.sp) }
     }
-    // Пять кнопок вместо восьми (29.11.2026, Ч6): на телефоне восемь - мелко,
+    // Четыре кнопки (29.11.2026): «Ещё» убрано. «Слушать отсюда» - в листе
+    // абзаца (долгое нажатие на абзац), «Контекст и реалии» - вопросом в
+    // «Спросить». Было пять кнопок вместо восьми (29.11.2026, Ч6): на телефоне восемь - мелко,
     // на Boox - тем более. «Что это значит здесь» - готовым вопросом в
     // «Спросить»; копия, цитата картинкой и «слушать отсюда» - в «Ещё».
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1812,7 +1813,6 @@ private fun ColumnScope.SelectionBar(
         BarAction(Glyphs.QuestionAnswer, "Спросить", palette, onClick = onAsk)
         // Словарь - как в любой читалке: слово уходит в словарь устройства.
         BarAction(Glyphs.Translate, "Словарь", palette, onClick = onDictionary)
-        BarAction(Glyphs.FormatQuote, "Ещё", palette, onClick = onMore)
     }
 }
 

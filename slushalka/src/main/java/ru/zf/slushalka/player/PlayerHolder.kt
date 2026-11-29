@@ -13,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import ru.zf.slushalka.stats.Journal
 import ru.zf.slushalka.data.PositionStore
@@ -236,6 +237,11 @@ class PlayerHolder(
         player.setMediaItems(items)
         shownArt = coverUri
         lastArtAt = 0L
+        // Файла обложки нет (картинка в теге mp3, книга с сервера, чья обложка
+        // ещё не в кэше) - системному плееру отдаётся сама картинка: иначе
+        // фон плеера в шторке пустой (29.11.2026).
+        fallbackArt = null
+        if (coverUri == null) loadFallbackArt(tree, b)
         // Ровно туда, где остановились, - без отката. Откат здесь при каждом
         // открытии отодвигал место назад, а уход из приложения записывал
         // отодвинутое: открыл книгу три раза, не слушая, - и полторы минуты
@@ -276,6 +282,21 @@ class PlayerHolder(
         return remote?.let(Uri::fromFile)
     }
 
+    /** Картинка книги байтами - для книги без файла обложки. */
+    @Volatile private var fallbackArt: ByteArray? = null
+
+    private fun loadFallbackArt(tree: Uri, b: Book) {
+        val app = context as? ru.zf.slushalka.SlushalkaApp ?: return
+        app.scope.launch {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { ru.zf.slushalka.ui.SystemArt.jpeg(ru.zf.slushalka.ui.SystemArt.load(app, tree, b)) }.getOrNull()
+            } ?: return@launch
+            if (book?.id != b.id) return@launch
+            fallbackArt = bytes
+            refreshArtwork(force = true)
+        }
+    }
+
     private fun coverKey(bookId: String): String {
         val md = java.security.MessageDigest.getInstance("SHA-1").digest(bookId.toByteArray())
         return md.joinToString("") { "%02x".format(it) }.take(16) + ".img"
@@ -298,15 +319,22 @@ class PlayerHolder(
         if (!force && now - lastArtAt < ART_EVERY_MS) return
         lastArtAt = now
         val want = artworkFor?.invoke(b.id, absNow()) ?: treeUri?.let { coverUriFor(it, b) }
-        if (want == shownArt) return
         val index = player.currentMediaItemIndex
         val item = player.getMediaItemAt(index)
+        // Без адреса картинки - байтами, если они есть и ещё не стоят у этого файла.
+        val bytes = if (want == null) fallbackArt else null
+        if (want == shownArt && (bytes == null || item.mediaMetadata.artworkData != null)) return
         val before = player.currentPosition
         val done = runCatching {
             player.replaceMediaItem(
                 index,
                 item.buildUpon()
-                    .setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(want).build())
+                    .setMediaMetadata(
+                        item.mediaMetadata.buildUpon()
+                            .setArtworkUri(want)
+                            .setArtworkData(bytes, if (bytes != null) MediaMetadata.PICTURE_TYPE_FRONT_COVER else null)
+                            .build()
+                    )
                     .build(),
             )
         }.isSuccess

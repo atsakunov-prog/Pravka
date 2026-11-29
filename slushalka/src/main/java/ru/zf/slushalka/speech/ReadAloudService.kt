@@ -212,11 +212,17 @@ class ReadAloudService : Service() {
         if (bookId == null) return null
         if (artFor == bookId) return art
         val app = application as SlushalkaApp
-        val big = Covers.cached(bookId) ?: runCatching {
-            val f = app.texts.coverFile(bookId)
-            if (!f.exists()) return@runCatching null
-            BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 })
-        }.getOrNull()
+        // Что знает полка (память, разобранный текст, кэш обложек сервера); нет
+        // ничего - нарисованная обложка: фон плеера в шторке не пустой (29.11.2026).
+        val book = app.state.bookById(bookId)
+        val big = Covers.cached(bookId)
+            ?: book?.let { ru.zf.slushalka.ui.SystemArt.quick(app, it) }
+            ?: runCatching {
+                val f = app.texts.coverFile(bookId)
+                if (!f.exists()) return@runCatching null
+                BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 })
+            }.getOrNull()
+            ?: book?.let { ru.zf.slushalka.ui.SystemArt.drawn(it) }
         art = big?.let { shrink(it, 512) }
         artFor = bookId
         return art
