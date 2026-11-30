@@ -105,8 +105,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `recordOn`/`recordRange`/`listenHere()` в `ReaderScreen` (подсветка и
     листание по `alignment.charAt(play.absMs)`); обычный поиск — `findInText`
     в `SearchSheet` (режим «по смыслу» — `meaning`); лист «Спросить» —
-    `ClaudeSheet(suggestions, onAsk)`; выделение — пять кнопок; «Ещё» у
-    выделения — копия и «Слушать отсюда»; цвета листов — бумаги (читать
+    `ClaudeSheet(suggestions, onAsk)`; выделение — пять кнопок (`SelectionBar`:
+    Маркер · Заметка · Спросить · Словарь · Слушать отсюда), копия — значком у
+    «Снять»; цвета листов — бумаги (читать
     `MaterialTheme.colorScheme` внутри `PaperSheet`, не до него).
   - Читалка во весь экран (`readerFullscreen`), своя яркость
     (`readerBrightness`), насыщенность (`readerWeight`), зоны тапа
