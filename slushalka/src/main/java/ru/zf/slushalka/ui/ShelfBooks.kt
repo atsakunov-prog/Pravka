@@ -156,6 +156,41 @@ internal class ShelfCam(val vp: Offset, val z0: Float) {
         val s = scale(depth)
         return Offset(vp.x + (p.x - vp.x) * s, vp.y + (p.y - vp.y) * s)
     }
+
+    /** Люстра - свет над шкафом: посередине, у верхнего края. */
+    val lamp = Offset(vp.x, 0f)
+
+    /**
+     * Сдвиг тени на задней стенке от того, что стоит в точке окна [p]
+     * (30.11.2026, владелец: «посмотри на все тени - чтобы были правильными»).
+     * Свет - люстра посередине сверху, глаз тоже посередине, но люстра ближе
+     * к стенке: тень видна со стороны от середины наружу (у края экрана -
+     * шире) и уходит вниз. При прокрутке ряда вбок тень переползает: книга
+     * левее люстры отбрасывает её влево, правее - вправо. [dp] - пикселей в dp.
+     */
+    fun cast(p: Offset, dp: Float): Offset {
+        val dx = ((p.x - lamp.x) * 0.055f).coerceIn(-14f * dp, 14f * dp)
+        val dy = (4f * dp + (p.y - lamp.y).coerceAtLeast(0f) * 0.0015f).coerceAtMost(7f * dp)
+        return Offset(dx, dy)
+    }
+}
+
+/**
+ * Мягкая тень прямоугольника [l]..[r] × [t]..[b]: слои от чуть внутри до
+ * [spread] наружу, в середине - [alpha]. Одна на книги, стопки и вещи.
+ */
+internal fun DrawScope.softShadow(l: Float, t: Float, r: Float, b: Float, spread: Float, alpha: Float, radius: Float = 0f) {
+    val n = 6
+    val a = 1f - Math.pow((1f - alpha).toDouble(), 1.0 / n).toFloat()
+    for (i in 0 until n) {
+        val e = spread * ((i + 0.5f) / n - 0.35f)
+        drawRoundRect(
+            Color.Black.copy(alpha = a),
+            topLeft = Offset(l - e, t - e),
+            size = Size((r - l + 2 * e).coerceAtLeast(1f), (b - t + 2 * e).coerceAtLeast(1f)),
+            cornerRadius = CornerRadius((radius + e).coerceAtLeast(0f)),
+        )
+    }
 }
 
 @Composable
@@ -282,6 +317,14 @@ internal fun BookBody(
                 val rightSeen = btr.x > xr + 0.5f
                 val leftSeen = btl.x < xl - 0.5f
                 if (onShelf) {
+                    // Тень на стенке и на доске за книгой - от люстры: выглядывает
+                    // сбоку, со стороны от середины экрана, вперёд книги не ложится.
+                    // Без неё книга - наклейка на стенке (30.11.2026).
+                    val c = cam.cast(o + Offset((xl + xr) / 2, (y0 + y1) / 2), 1.dp.toPx())
+                    clipRect(left = -size.width, top = -size.height, right = size.width * 2, bottom = y1) {
+                        // Орех тёмный: слабая тень на нём пропадает - плотная, с мягким краем.
+                        softShadow(xl + c.x, y0 + c.y, xr + c.x, y1 + c.y, spread = 9.dp.toPx(), alpha = 0.70f, radius = 4.dp.toPx())
+                    }
                     // Тень на доске - след книги и чуть вглубь.
                     drawPath(quad(fbl, fbr, Offset(bbr.x + 3.dp.toPx(), bbr.y), bbl), Color.Black.copy(alpha = 0.42f))
                     drawRect(
@@ -373,20 +416,26 @@ internal fun BookBody(
                         val base = lerpO(lerpO(ftl, btl, f), lerpO(ftr, btr, f), 0.74f)
                         val bw = 4.dp.toPx()
                         val tip = (base.y - 8.dp.toPx()).coerceAtLeast(1f)
-                        drawPath(Path().apply {
+                        val ribbon = Path().apply {
                             moveTo(base.x - bw / 2, base.y + 1f)
                             lineTo(base.x - bw / 2, tip + 1.5.dp.toPx())
                             quadraticTo(base.x - bw / 2, tip, base.x, tip)
                             quadraticTo(base.x + bw / 2, tip, base.x + bw / 2, tip + 1.5.dp.toPx())
                             lineTo(base.x + bw / 2, base.y + 1f)
                             close()
-                        }, Color(0xFFB3362C))
+                        }
+                        // Тень закладки на листах - вглубь, к стенке.
+                        translate(1.2.dp.toPx(), -0.6.dp.toPx()) { drawPath(ribbon, Color.Black.copy(alpha = 0.30f)) }
+                        drawPath(ribbon, Color(0xFFB3362C))
+                        drawLine(Color.White.copy(alpha = 0.22f), Offset(base.x - bw / 2 + 0.8f, base.y), Offset(base.x - bw / 2 + 0.8f, tip + 1.5.dp.toPx()), strokeWidth = 0.8f)
                     }
                 } else if (reading) {
                     // Выше глаза верх не виден - закладка торчит над книгой.
                     val bx = xl + fw * 0.74f
                     val bw = 4.dp.toPx()
-                    drawRect(Color(0xFFB3362C), topLeft = Offset(bx - bw / 2, (y0 - 7.dp.toPx()).coerceAtLeast(1f)), size = Size(bw, 8.dp.toPx()))
+                    val tl = Offset(bx - bw / 2, (y0 - 7.dp.toPx()).coerceAtLeast(1f))
+                    drawRect(Color.Black.copy(alpha = 0.30f), topLeft = tl + Offset(1.2.dp.toPx(), 0.8.dp.toPx()), size = Size(bw, 7.dp.toPx()))
+                    drawRect(Color(0xFFB3362C), topLeft = tl, size = Size(bw, 8.dp.toPx()))
                 }
             }
             // Корешок, заворачивающий на лицевую сторону: слева от обложки, ткань
@@ -620,6 +669,17 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                     val yt = tops[i].dp.toPx()
                     Px(l, xl, xl + l.len.toPx(), yt, yt + l.thick.toPx(), l.depth.toPx())
                 }
+                // Тень стопки на стенке - от люстры, как у стоящих книг.
+                run {
+                    val l = px.minOf { it.xl }
+                    val r = px.maxOf { it.xr }
+                    val t = px.first().yt
+                    val b = px.last().yb
+                    val c = cam.cast(o + Offset((l + r) / 2, (t + b) / 2), 1.dp.toPx())
+                    clipRect(left = -size.width, top = -size.height, right = size.width * 2, bottom = b) {
+                        softShadow(l + c.x, t + c.y, r + c.x, b + c.y, spread = 9.dp.toPx(), alpha = 0.65f, radius = 3.dp.toPx())
+                    }
+                }
                 // Тень нижней книги на доске.
                 px.last().let { b ->
                     val fbl = Offset(b.xl, b.yb)
@@ -769,6 +829,7 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                     color = Color.White,
                     modifier = Modifier
                         .offset(x = frontMax - 18.dp, y = (tops.firstOrNull() ?: bottom.value).dp - 14.dp)
+                        .shadow(3.dp, RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
                         .background(Color(0xFF7A4A22))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1022,7 +1083,7 @@ private val LAMP_BULBS = (-40).dp
  * свечение; общий свет - [lampOver]. Выключается в «⋮».
  */
 private fun DrawScope.chandelier(img: androidx.compose.ui.graphics.ImageBitmap, cut: Int) {
-    val w = (size.width * 0.36f).coerceIn(150.dp.toPx(), 280.dp.toPx())
+    val w = lampWidth(size.width.toDp()).toPx()
     val h = w * (img.height - cut) / img.width
     val x0 = (size.width - w) / 2
     val c = Offset(size.width / 2, h * 0.38f)
@@ -1046,6 +1107,35 @@ private fun DrawScope.chandelier(img: androidx.compose.ui.graphics.ImageBitmap, 
         filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
     )
 }
+
+/** Кнопок справа в карнизе главной: поиск, Флибуста, статистика, «⋮». */
+internal const val BAR_BUTTONS = 4
+
+/** Самая узкая кнопка карниза рядом с люстрой: значок 24 dp и по 4 по бокам. */
+private val BAR_BUTTON_MIN = 32.dp
+
+/** Справа у панели отступ 4 dp, и 4 dp - зазор между люстрой и кнопками. */
+private val BAR_GAP = 8.dp
+
+/**
+ * Ширина люстры при ширине карниза [w]: треть с небольшим (150-280 dp), но
+ * не шире, чем оставляют кнопки справа, сжатые до [BAR_BUTTON_MIN], - люстра
+ * висит посередине, и слева у неё столько же места (30.11.2026, владелец:
+ * «уплотнить справа кнопки, чтобы они были не на люстре, а рядом»).
+ */
+internal fun lampWidth(w: Dp): Dp {
+    val want = (w * 0.36f).coerceIn(150.dp, 280.dp)
+    val room = w - (BAR_BUTTON_MIN * BAR_BUTTONS + BAR_GAP) * 2
+    return (if (room < want) room else want).coerceAtLeast(110.dp)
+}
+
+/**
+ * Ширина кнопки карниза, когда висит люстра: всё место справа от неё -
+ * поровну на [BAR_BUTTONS], но не шире обычных 48 dp. На узком телефоне
+ * кнопки сжимаются до 32 dp и встают вплотную к люстре, на широком - как были.
+ */
+internal fun barButtonWidth(w: Dp): Dp =
+    (((w - lampWidth(w)) / 2 - BAR_GAP) / BAR_BUTTONS).coerceIn(BAR_BUTTON_MIN, 48.dp)
 
 /**
  * Где у картинки люстры кончается цепь: первая строка, где что-то есть в
@@ -1310,10 +1400,21 @@ private fun DrawScope.shelf(
         )
         shadowFrom = u0 + uh
     }
+    // Тень доски на стенке под ней: свет сверху, тень длинная и мягкая -
+    // плотная у самой доски, дальше тает (было 10 dp и обрывалось полосой).
+    // Длиннее нельзя: под доской 30 dp до следующей секции, её стенка обрезала бы тень.
+    val shadowH = 16.dp.toPx()
     drawRect(
-        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = shadowFrom, endY = shadowFrom + 10.dp.toPx()),
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.55f),
+            0.25f to Color.Black.copy(alpha = 0.30f),
+            0.6f to Color.Black.copy(alpha = 0.10f),
+            1f to Color.Transparent,
+            startY = shadowFrom,
+            endY = shadowFrom + shadowH,
+        ),
         topLeft = Offset(0f, shadowFrom),
-        size = Size(w, 10.dp.toPx()),
+        size = Size(w, shadowH),
     )
 }
 
@@ -1412,6 +1513,8 @@ private fun NowAction(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         Box(
             Modifier
                 .size(42.dp)
+                // Залитая кнопка выпуклая - с тенью, контурная лежит на дубе.
+                .then(if (filled) Modifier.shadow(3.dp, CircleShape) else Modifier)
                 .clip(CircleShape)
                 .then(if (filled) Modifier.background(c.primary) else Modifier.border(BorderStroke(1.4.dp, c.primary), CircleShape))
                 .clickable(onClick = onClick),
@@ -1439,13 +1542,17 @@ internal fun PaperCardOnWood(modifier: Modifier = Modifier, content: @Composable
     }
 }
 
+/** Тень светлых букв на дереве: вниз, мягкая - подписи полок и название в карнизе. */
+internal val WoodTextShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), offset = Offset(0f, 3f), blurRadius = 7f)
+
 /** Подпись ряда на дереве: светлым по тёмному, как табличка на полке. */
 @Composable
 internal fun WoodLabel(title: String, more: String?, onMore: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+            // Светлые буквы на орехе - с тенью, как надпись на табличке.
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, shadow = WoodTextShadow),
             color = WoodScheme.onSurface,
             modifier = Modifier.weight(1f),
             maxLines = 1,
@@ -1454,7 +1561,7 @@ internal fun WoodLabel(title: String, more: String?, onMore: (() -> Unit)?, modi
         if (more != null && onMore != null) {
             Text(
                 more,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(shadow = WoodTextShadow),
                 color = WoodScheme.primary,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMore).padding(horizontal = 6.dp, vertical = 4.dp),
             )

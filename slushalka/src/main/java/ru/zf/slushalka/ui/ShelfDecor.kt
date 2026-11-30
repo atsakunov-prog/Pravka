@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -25,7 +27,7 @@ import kotlin.math.abs
  * больше артефактов: лего-постройки между книжками, вазы, очки, маленькие
  * статуэтки - всё, что стоит на полках для дизайна»). Рисуются кодом в той же
  * проекции, что книги и доска: сверху видны верх горшка, вазы, кубиков;
- * тень ложится на доску вглубь-вправо. Какая вещь где стоит - постоянно, от
+ * тень - от люстры (см. [ShelfCam.cast]). Какая вещь где стоит - постоянно, от
  * названия ряда и места: полка не перетасовывается при каждом открытии.
  *
  * С 30.11.2026 вещи - картинки владельца прозрачным PNG (`decor_<вид>_<n>`,
@@ -126,6 +128,9 @@ internal fun DecorItem(kind: Decor, seed: Int, bookH: Dp, foot: Dp, modifier: Mo
     // рисованная кодом остаётся запасом.
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val sprite = androidx.compose.runtime.remember(kind, seed) { Sprites.pick(ctx, kind, seed) }
+    // Где вещь в окне - тень падает от люстры, при прокрутке переползает.
+    val cam = rememberShelfCam()
+    val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
     if (sprite != null) {
         val img = sprite.image
         val aspect = img.width.toFloat() / img.height.coerceAtLeast(1)
@@ -139,18 +144,25 @@ internal fun DecorItem(kind: Decor, seed: Int, bookH: Dp, foot: Dp, modifier: Mo
                 sw = maxW
                 sh = sw / aspect
             }
-            Canvas(Modifier.size(width = sw + side * 2, height = sh + foot)) {
+            Canvas(
+                Modifier
+                    .size(width = sw + side * 2, height = sh + foot)
+                    .onGloballyPositioned { origin.value = it.positionInWindow() },
+            ) {
                 val x0 = side.toPx()
                 val base = size.height - foot.toPx()
                 val swp = sw.toPx()
                 val shp = sh.toPx()
+                val cast = cam.cast(origin.value + Offset(x0 + swp / 2, base - shp / 2), 1.dp.toPx())
                 // Тень на стенке (30.11.2026, владелец: «сделаем всё же тень, а то
-                // как будто приклеил картинки на стенку»): размытый силуэт, свет
-                // слева сверху - тень вправо и вниз; ниже доски её нет.
+                // как будто приклеил картинки на стенку»): размытый силуэт. Свет -
+                // люстра посередине сверху: тень уходит от середины экрана наружу
+                // и вниз, как у книг (раньше - всегда вправо, свет «слева сверху»
+                // спорил с люстрой); ниже доски её нет.
                 sprite.shadow?.let { s ->
                     val pad = Sprites.SHADOW_PAD * swp / img.width
-                    val dx = swp * 0.10f + 3.dp.toPx()
-                    val dy = shp * 0.05f
+                    val dx = cast.x
+                    val dy = cast.y + shp * 0.02f
                     clipRect(left = -size.width, top = -size.height, right = size.width * 3, bottom = base) {
                         drawImage(
                             s,
@@ -163,7 +175,7 @@ internal fun DecorItem(kind: Decor, seed: Int, bookH: Dp, foot: Dp, modifier: Mo
                         )
                     }
                 }
-                contactShadow(x0, base, swp)
+                contactShadow(x0, base, swp, cast.x)
                 drawImage(
                     img,
                     dstOffset = androidx.compose.ui.unit.IntOffset(x0.toInt(), (base - shp).toInt()),
@@ -199,11 +211,12 @@ internal fun DecorItem(kind: Decor, seed: Int, bookH: Dp, foot: Dp, modifier: Mo
 }
 
 /**
- * Тень касания под картинкой: мягкое пятно, чуть вправо - свет на картинках
- * слева сверху. Косой тени нет: камера полки у каждой вещи своя, а картинка одна.
+ * Тень касания под картинкой: мягкое пятно, чуть в сторону тени на стенке
+ * ([dx] - её сдвиг от люстры). Косой тени нет: камера полки у каждой вещи
+ * своя, а картинка одна.
  */
-private fun DrawScope.contactShadow(x0: Float, base: Float, bw: Float) {
-    val cx = x0 + bw * 0.54f
+private fun DrawScope.contactShadow(x0: Float, base: Float, bw: Float, dx: Float) {
+    val cx = x0 + bw * 0.5f + dx * 0.3f
     listOf(1.08f to 0.10f, 0.92f to 0.14f, 0.74f to 0.22f).forEachIndexed { i, (k, a) ->
         val rw = bw * k / 2
         val rh = (4.5f - i * 1.2f).dp.toPx()

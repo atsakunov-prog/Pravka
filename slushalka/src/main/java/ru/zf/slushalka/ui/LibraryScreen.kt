@@ -65,6 +65,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -547,14 +551,23 @@ fun LibraryScreen(
                 else -> TopAppBar(
                     modifier = homeBarMod,
                     colors = barColors,
-                    title = { Text("Слушалка") },
+                    // На дереве у названия тень - светлые буквы на орехе, местами на люстре.
+                    title = { Text("Слушалка", style = if (wood) androidx.compose.material3.LocalTextStyle.current.copy(shadow = WoodTextShadow) else androidx.compose.material3.LocalTextStyle.current) },
                     actions = {
-                        IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Найти книгу") }
-                        IconButton(onClick = onCatalog) { Icon(Glyphs.TravelExplore, contentDescription = "Флибуста") }
-                        IconButton(onClick = onStats) { StatsGlyph() }
+                        // Под люстрой кнопки уже и вплотную к ней, а не на ней (30.11.2026,
+                        // владелец: «уплотнить справа кнопки, чтобы они были не на люстре,
+                        // а рядом»): ширина - сколько осталось справа от люстры.
+                        val winW = with(androidx.compose.ui.platform.LocalDensity.current) {
+                            androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+                        }
+                        val bw = if (wood && prefs.shelfLamp) barButtonWidth(winW) else 48.dp
+                        BarButton(bw, wood, "Найти книгу", onClick = { searching = true }) { c, m -> Icon(Icons.Default.Search, null, tint = c, modifier = m) }
+                        BarButton(bw, wood, "Флибуста", onClick = onCatalog) { c, m -> Icon(Glyphs.TravelExplore, null, tint = c, modifier = m) }
+                        // Статистика на дереве - того же кремового, что соседние значки (была серой).
+                        BarButton(bw, wood, "Статистика", onClick = onStats) { c, m -> Box(m) { StatsGlyph(color = if (wood) c else null) } }
                         var menu by remember { mutableStateOf(false) }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Ещё") }
+                            BarButton(bw, wood, "Ещё", onClick = { menu = true }) { c, m -> Icon(Icons.Default.MoreVert, null, tint = c, modifier = m) }
                             androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Обновить полку") },
@@ -858,6 +871,9 @@ fun LibraryScreen(
                             FilledTonalButton(
                                 onClick = { push(PAGE_ALL) },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+                                // На дереве кнопка - табличка на стенке, с тенью; без неё - наклейка.
+                                elevation = if (wood) androidx.compose.material3.ButtonDefaults.filledTonalButtonElevation(defaultElevation = 4.dp, pressedElevation = 1.dp)
+                                else androidx.compose.material3.ButtonDefaults.filledTonalButtonElevation(),
                             ) {
                                 Icon(Glyphs.LibraryBooks, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
@@ -1753,5 +1769,40 @@ private fun UpdateCard(versionName: String, onUpdate: () -> Unit) {
             )
             TextButton(onClick = onUpdate) { Text("Обновить") }
         }
+    }
+}
+
+/**
+ * Кнопка карниза шириной [width]: рядом с люстрой уже обычной (см.
+ * [barButtonWidth]), высота - прежние 48 dp. На дереве у значка мягкая тень
+ * вниз ([shade]) - светлый значок на орехе и на люстре читается и стоит
+ * объёмно, как буквы названия. [glyph] рисует значок цветом и модификатором.
+ */
+@Composable
+private fun BarButton(
+    width: androidx.compose.ui.unit.Dp,
+    shade: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    glyph: @Composable (Color, Modifier) -> Unit,
+) {
+    Box(
+        Modifier
+            .width(width)
+            .height(48.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (shade) {
+            glyph(
+                Color.Black.copy(alpha = 0.6f),
+                Modifier
+                    .offset(y = 1.5.dp)
+                    .blur(2.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
+            )
+        }
+        glyph(androidx.compose.material3.LocalContentColor.current, Modifier)
     }
 }
