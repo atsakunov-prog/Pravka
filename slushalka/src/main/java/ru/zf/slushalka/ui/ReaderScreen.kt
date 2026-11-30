@@ -1784,7 +1784,7 @@ private fun ColumnScope.SelectionBar(
     onMore: () -> Unit,
     onClear: () -> Unit,
     onDictionary: () -> Unit,
-    /** null - у книги есть запись: озвучивать нечего, слушают её. */
+    /** «Слушать отсюда»: запись встаёт на выделенное, у книги без записи - голос; null - кнопки нет. */
     onSpeak: (() -> Unit)? = null,
 ) {
     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1802,17 +1802,20 @@ private fun ColumnScope.SelectionBar(
         BarIcon(Glyphs.ContentCopy, "Копировать", palette, onClick = onCopy)
         TextButton(onClick = onClear) { Text("Снять", color = palette.fg, fontSize = 12.sp) }
     }
-    // Четыре кнопки (29.11.2026): «Ещё» убрано. «Слушать отсюда» - в листе
-    // абзаца (долгое нажатие на абзац), «Контекст и реалии» - вопросом в
-    // «Спросить». Было пять кнопок вместо восьми (29.11.2026, Ч6): на телефоне восемь - мелко,
-    // на Boox - тем более. «Что это значит здесь» - готовым вопросом в
-    // «Спросить»; копия, цитата картинкой и «слушать отсюда» - в «Ещё».
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // Пять кнопок. 29.11.2026 их стало четыре: «Ещё» убрано, «Слушать отсюда»
+    // ушло в лист абзаца (долгое нажатие), «Контекст и реалии» - вопросом в
+    // «Спросить» (до того восемь - на телефоне мелко, на Boox тем более).
+    // 01.12.2026 владелец: «если я выделяю слово в книге, то внизу в кнопках
+    // должно быть: слушать отсюда» - вернулось пятой: с начала выделенного и
+    // дальше по книге, записью или голосом (listenHere). Подпись в две строки -
+    // в одну на телефоне не влезает; ряд по верху, чтобы значки стояли в линию.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         BarAction(Glyphs.Brush, "Маркер", palette, onClick = onMarker)
         BarAction(androidx.compose.material.icons.Icons.Default.Create, "Заметка", palette, onClick = onNote)
         BarAction(Glyphs.QuestionAnswer, "Спросить", palette, onClick = onAsk)
         // Словарь - как в любой читалке: слово уходит в словарь устройства.
         BarAction(Glyphs.Translate, "Словарь", palette, onClick = onDictionary)
+        if (onSpeak != null) BarAction(Glyphs.Headphones, "Слушать отсюда", palette, lines = 2, onClick = onSpeak)
     }
 }
 

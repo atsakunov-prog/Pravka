@@ -473,6 +473,7 @@ fun RowScope.BarAction(
     palette: ReaderPalette,
     badge: Int = 0,
     active: Boolean = false,
+    lines: Int = 1,
     onClick: () -> Unit,
 ) {
     Column(
@@ -503,7 +504,17 @@ fun RowScope.BarAction(
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text(label, color = palette.fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // lines = 2 - подпись в две строки (01.12.2026: «Слушать отсюда» пятой
+        // кнопкой у выделения - в одну строку на телефоне только «Слушать отсю…»).
+        Text(
+            label,
+            color = palette.fg,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
