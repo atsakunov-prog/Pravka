@@ -290,7 +290,10 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `ShelfCam.cast` + `softShadow` (книги, стопки, вещи); люстра и кнопки
     карниза — `lampWidth`/`barButtonWidth`, `BarButton`; текстуры владельца —
     `ShelfTex.kt` (`ShelfTex`, `PerspTex`, `rememberBinding`, `rememberCover`),
-    серия на дереве — стопкой `SeriesPile`,
+    серия на дереве — первая книга стоит на стопке остальных `SeriesPile`,
+    корешки — ткань главного цвета обложки (`SpineArt`, `coverTone`),
+    «Читаю» на дереве — полочки из светлого дуба `NowList(shelves)` +
+    `WoodRow(light)`,
     нарезка `tools/shelf_textures.py`;
     вещи между книгами — `ShelfDecor.kt`, картинки `decor_<вещь>_<n>`) —
     `ShelfBooks.kt`), **карточка книги**

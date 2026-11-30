@@ -114,10 +114,11 @@ internal fun rememberTexNamed(name: String): PerspTex? {
 }
 
 /**
- * Переплёт книги - постоянный для книги: одна из десяти в коже (с тиснением,
- * потёртостями и золотом - старое издание), остальные - корешок по обложке
- * ([SpineArt]) с тканью рельефом вполсилы. 30.11.2026 владелец: «корешки
- * должны пытаться повторить обложку, иначе средневековая библиотека».
+ * Переплёт книги - ткань рельефом поверх главного цвета обложки ([SpineArt]).
+ * Была ещё кожа с золотом у каждой десятой; 30.11.2026 владелец: «всё же
+ * сделаем корешки тканевые с главным господствующим цветом, но чуть темнее» -
+ * кожи больше нет, [Binding.leather] всегда false (поле оставлено: по нему
+ * рисуют тиснение, если кожа когда-нибудь вернётся).
  */
 internal class Binding(val tex: PerspTex, val leather: Boolean)
 
@@ -126,8 +127,8 @@ internal fun rememberBinding(book: Book): Binding? {
     val ctx = LocalContext.current
     return remember(book.id) {
         val h = abs(book.id.hashCode() / 7)
-        val leather = h % 10 == 0
-        val img = if (leather) ShelfTex.pick(ctx, "leather", h / 5) else ShelfTex.pick(ctx, "cloth", h / 5)
+        val leather = false
+        val img = ShelfTex.pick(ctx, "cloth", h / 5)
         img?.let {
             // Нити ткани - мельче (на экране они в полтора миллиметра), узор кожи - крупнее.
             val t = PerspTex(it).tile(if (leather) 0.62f else 0.42f, (h % 389).toFloat(), (h % 541).toFloat())
@@ -149,11 +150,13 @@ internal fun rememberCover(app: SlushalkaApp, book: Book): Bitmap? {
 
 
 /**
- * Корешок по обложке: её цвета сверху вниз, сжатые в полоску в пиксель
- * толщиной - [v] для стоящей книги (верх обложки - верх корешка), [h] для
- * лежащей (верх - слева). Полоса берётся больше с левого края обложки (там
- * у книги корешок и обычно фон), чем со всей ширины: середина - картинка,
- * она дала бы пёстрое пятно. [ink] - цвет букв названия поверх.
+ * Корешок по обложке - сплошной главный цвет обложки, чуть темнее: у «Истории
+ * Рима» - тёмно-жёлтый, у зелёного Жюля Верна - тёмно-зелёный (30.11.2026,
+ * владелец: «корешки тканевые с главным господствующим цветом, но чуть
+ * темнее»; до того корешок повторял полосу обложки сверху вниз и пестрил).
+ * Главный цвет - [coverTone], тот же, что у переплёта в читалке: самый весомый
+ * по кубам цвета, насыщенное весит больше. [v] - полоска для стоящей книги,
+ * [h] - для лежащей; [ink] - цвет букв названия, [mean] - сам цвет.
  */
 internal class SpineArt(val v: ImageBitmap, val h: ImageBitmap, val ink: androidx.compose.ui.graphics.Color, val mean: androidx.compose.ui.graphics.Color)
 
@@ -193,38 +196,23 @@ private fun shrink(src: Bitmap, tw: Int, th: Int): Bitmap {
 
 private const val SPINE_ROWS = 96
 
+/** Насколько корешок темнее главного цвета обложки: ткань, а не глянец обложки. */
+private const val SPINE_DARKER = 0.24f
+
 private fun makeSpineArt(b: Bitmap): SpineArt? = runCatching {
-    val w = b.width
-    val hgt = b.height
-    if (w < 8 || hgt < 8) return@runCatching null
-    val x0 = (w * 0.02f).toInt()
-    val sw = (w * 0.20f).toInt().coerceAtLeast(2)
-    val strip = Bitmap.createBitmap(b, x0, 0, sw, hgt)
-    val left = shrink(strip, 1, SPINE_ROWS)
-    if (strip !== b && strip !== left) strip.recycle()
-    val all = shrink(b, 1, SPINE_ROWS)
-    val px = IntArray(SPINE_ROWS)
-    var lum = 0.0
-    var mr = 0.0
-    var mg = 0.0
-    var mb = 0.0
-    for (y in 0 until SPINE_ROWS) {
-        val a = left.getPixel(0, y)
-        val c = all.getPixel(0, y)
-        fun mix(sh: Int) = (((a shr sh) and 0xFF) * 0.65 + ((c shr sh) and 0xFF) * 0.35).toInt().coerceIn(0, 255)
-        val r = mix(16)
-        val g = mix(8)
-        val bl = mix(0)
-        px[y] = android.graphics.Color.rgb(r, g, bl)
-        lum += (0.299 * r + 0.587 * g + 0.114 * bl) / 255.0
-        mr += r; mg += g; mb += bl
+    if (b.width < 8 || b.height < 8) return@runCatching null
+    val tone = coverTone(b) ?: run {
+        val one = shrink(b, 1, 1)
+        one.getPixel(0, 0).also { one.recycle() }
     }
-    left.recycle()
-    all.recycle()
-    lum /= SPINE_ROWS
-    val v = Bitmap.createBitmap(px, 1, SPINE_ROWS, Bitmap.Config.ARGB_8888)
-    val hz = Bitmap.createBitmap(v, 0, 0, 1, SPINE_ROWS, android.graphics.Matrix().apply { setRotate(-90f) }, true)
+    val k = 1f - SPINE_DARKER
+    val r = (((tone shr 16) and 0xFF) * k).toInt().coerceIn(0, 255)
+    val g = (((tone shr 8) and 0xFF) * k).toInt().coerceIn(0, 255)
+    val bl = ((tone and 0xFF) * k).toInt().coerceIn(0, 255)
+    val c = android.graphics.Color.rgb(r, g, bl)
+    val v = Bitmap.createBitmap(IntArray(SPINE_ROWS) { c }, 1, SPINE_ROWS, Bitmap.Config.ARGB_8888)
+    val hz = Bitmap.createBitmap(IntArray(SPINE_ROWS) { c }, SPINE_ROWS, 1, Bitmap.Config.ARGB_8888)
+    val lum = (0.299 * r + 0.587 * g + 0.114 * bl) / 255.0
     val ink = if (lum < 0.5) androidx.compose.ui.graphics.Color(0xFFF3E9D6) else androidx.compose.ui.graphics.Color(0xFF231A12)
-    val mean = androidx.compose.ui.graphics.Color((mr / SPINE_ROWS).toInt(), (mg / SPINE_ROWS).toInt(), (mb / SPINE_ROWS).toInt())
-    SpineArt(v.asImageBitmap(), hz.asImageBitmap(), ink, mean)
+    SpineArt(v.asImageBitmap(), hz.asImageBitmap(), ink, androidx.compose.ui.graphics.Color(r, g, bl))
 }.getOrNull()

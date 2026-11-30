@@ -207,8 +207,15 @@ private fun quad(a: Offset, b: Offset, c: Offset, d: Offset) = Path().apply {
     moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y); lineTo(d.x, d.y); close()
 }
 
-/** Во сколько раз толщину книги показывать больше настоящей: тонкая книга иначе - картонка. */
-private const val THICK_GAIN = 2.4f
+/**
+ * Во сколько раз толщину книги показывать больше настоящей: тонкая книга иначе -
+ * картонка. Было 2,4 - 30.11.2026 владелец: «"Дитя эпохи" чуть ли не "Война и
+ * мир", должно быть по ощущению 0,7 от этого».
+ */
+private const val THICK_GAIN = 1.68f
+
+/** Ткань корешка поверх его цвета: рельеф нитей виден, цвет не сереет. */
+private const val CLOTH_ALPHA = 0.8f
 
 /**
  * Корешок, заворачивающий на лицевую сторону, - полоса слева от обложки, доля
@@ -353,7 +360,7 @@ internal fun BookBody(
                     val at = artTex
                     if (at != null && at.map(0f, 0f, at.width.toFloat(), at.height.toFloat(), btl, ftl, fbl, bbl)) drawPath(face, at.brush)
                     else drawPath(face, spine)
-                    binding?.let { drawPath(face, it.tex.brush, alpha = if (it.leather) 1f else 0.45f) }
+                    binding?.let { drawPath(face, it.tex.brush, alpha = if (it.leather) 1f else CLOTH_ALPHA) }
                     drawPath(face, Brush.horizontalGradient(
                         listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.10f), Color.Transparent),
                         startX = btl.x, endX = xl,
@@ -460,7 +467,7 @@ internal fun BookBody(
                         } else {
                             drawRect(spine)
                         }
-                        binding?.let { drawRect(it.tex.brush, alpha = if (it.leather) 1f else 0.45f) }
+                        binding?.let { drawRect(it.tex.brush, alpha = if (it.leather) 1f else CLOTH_ALPHA) }
                         // Продолжение бокового корешка: слева светлее, к шарниру - тень.
                         drawRect(
                             Brush.horizontalGradient(
@@ -581,11 +588,14 @@ internal fun fitSpineTitle(
     return (sizes.firstOrNull { lh(it) <= hp * 0.92f } ?: 6f) to 1
 }
 
-/** Сколько книг серии лежит в стопке на полке; сколько их всего - на бирке. */
-private const val PILE_MAX = 7
+/** Сколько книг серии лежит в стопке под первой; сколько их всего - на бирке. */
+private const val PILE_MAX = 5
 
 /** Лежащие книги - толще настоящих во столько же раз, что стоящие: одна физика на полку. */
 private const val PILE_GAIN = THICK_GAIN
+
+/** Стопка под стоящей первой книгой серии - не выше этой доли роста книги. */
+private const val PILE_UNDER = 0.32f
 
 /** Книга в стопке: длина (её рост), глубина (ширина обложки), толщина, сдвиг вбок - в dp. */
 private class Lying(
@@ -602,15 +612,24 @@ private class Lying(
 )
 
 /**
- * Серия на деревянной полке - стопкой лежащих книг (30.11.2026, владелец:
- * «серии книг должны быть стопками, там несколько книг должно быть»). Книги
- * лежат корешками к нам, первая сверху; у каждой свой рост, толщина по
- * страницам, цвет и переплёт её обложки, название на корешке, чуть неровно.
- * Стопка - в перспективе камеры полки: ниже глаза сверху видна обложка
- * верхней книги (и края нижних, если выступают), сбоку - обрез.
+ * Серия на деревянной полке - первая книга стоит лицом к нам на стопке
+ * остальных (30.11.2026, владелец: «серии книг должны быть стопками»; потом -
+ * «первая книга серии стоит на стопке ан фас, а под ней лежат книги серии»).
+ * Лежащие - корешками к нам, вторая сверху; у каждой свой рост, толщина по
+ * страницам, цвет её обложки, название на корешке, чуть неровно. Стопка - в
+ * перспективе камеры полки: ниже глаза сверху видна обложка верхней лежащей,
+ * сбоку - обрез. Стоящая - та же книга объёмом, что на полке ([BookBody]),
+ * стопка поднимает её: клетка выше обычной на толщину стопки.
  */
 @Composable
-internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> Int, modifier: Modifier = Modifier) {
+internal fun SeriesPile(
+    app: SlushalkaApp,
+    books: List<Book>,
+    pages: (Book) -> Int,
+    progress: (Book) -> Progress,
+    audio: (Book) -> Boolean,
+    modifier: Modifier = Modifier,
+) {
     BoxWithConstraints(modifier) {
         val w = maxWidth
         val frontMax = w * (1f - EDGE_SHARE)
@@ -619,8 +638,9 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
         val cam = rememberShelfCam()
         val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
         val pagesTex = rememberTex("book_pages", books.firstOrNull()?.id?.hashCode() ?: 0)
-        // Сверху вниз: первая книга серии - верхняя.
-        val pile = books.take(PILE_MAX).map { b ->
+        // Первая книга серии стоит наверху; под ней сверху вниз - остальные.
+        val stand = books.firstOrNull()
+        val pile = books.drop(1).take(PILE_MAX).map { b ->
             androidx.compose.runtime.key(b.id) {
                 val seed = abs(b.id.hashCode())
                 val bmp = rememberCover(app, b)
@@ -636,11 +656,13 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                 Lying(b, len, depth, thick, dx, spineColor(app, b), binding, coverTex, art)
             }
         }
-        // Стопка не выше самой высокой книги на полке.
+        // Стопка под стоящей книгой - не выше трети её роста: ряд не должен
+        // вырасти вдвое из-за длинной серии.
         val total = pile.fold(0.dp) { acc, l -> acc + l.thick }
-        val maxH = tallest * 0.92f
+        val maxH = tallest * PILE_UNDER
         if (total > maxH) pile.forEach { it.thick = it.thick * (maxH / total) }
-        val bottom = top + tallest
+        val pileH = pile.fold(0.dp) { acc, l -> acc + l.thick }
+        val bottom = top + tallest + pileH
         // Верх каждой книги (dp от верха клетки): снизу вверх от последней.
         val tops = FloatArray(pile.size)
         run {
@@ -653,7 +675,7 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
         Box(
             Modifier
                 .width(w)
-                .height(top + tallest + BOOK_FOOT)
+                .height(top + tallest + pileH + BOOK_FOOT)
                 .onGloballyPositioned { origin.value = it.positionInWindow() },
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -760,7 +782,7 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                     } else {
                         drawRect(b.l.spine, topLeft = tl, size = sz)
                     }
-                    b.l.binding?.let { drawRect(it.tex.brush, topLeft = tl, size = sz, alpha = if (it.leather) 1f else 0.45f) }
+                    b.l.binding?.let { drawRect(it.tex.brush, topLeft = tl, size = sz, alpha = if (it.leather) 1f else CLOTH_ALPHA) }
                     // Корешок скруглён: верх и низ в тени, блик выше середины.
                     drawRect(
                         Brush.verticalGradient(
@@ -822,13 +844,20 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
                     }
                 }
             }
+            // Первая книга - стоит на стопке, низом на верхней лежащей.
+            if (stand != null) {
+                BookBody(
+                    app, stand, progress(stand), pages(stand), audio(stand), downloading = null, eink = false,
+                    modifier = Modifier.width(w), tilt = false, onShelf = true,
+                )
+            }
             if (books.size > 1) {
                 Text(
                     "${books.size}",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     modifier = Modifier
-                        .offset(x = frontMax - 18.dp, y = (tops.firstOrNull() ?: bottom.value).dp - 14.dp)
+                        .offset(x = frontMax - 18.dp, y = top - 8.dp)
                         .shadow(3.dp, RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
                         .background(Color(0xFF7A4A22))
@@ -843,6 +872,10 @@ internal fun SeriesPile(app: SlushalkaApp, books: List<Book>, pages: (Book) -> I
  * «Читаю» списком, как в стопке Б: обложка, название, автор и том, полоска,
  * «11% · сегодня» или «осталось 11 ч 20 мин» и круглая кнопка - продолжить
  * читать (книга) или слушать (пуск). Четыре книги, остальное - ссылкой.
+ * [shelves] - на деревянных полках: каждая книга на своей полочке из светлого
+ * дуба, подпись и кнопки - рядом на стенке (30.11.2026, владелец: «доска
+ * некрасивая; отдельные полочки, чуть из другого дерева, чтобы отличались,
+ * на каждой по одной книге» - вместо витрины за стеклом).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -865,33 +898,42 @@ internal fun NowList(
     onMoreNow: () -> Unit,
     onLater: () -> Unit,
     modifier: Modifier = Modifier,
+    shelves: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
+    // На стенке светлые буквы - с тенью, как подписи полок.
+    val shade = if (shelves) WoodTextShadow else null
     Column(modifier.fillMaxWidth()) {
         Text(
             "ЧИТАЮ · $total",
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, shadow = shade),
             color = c.onSurfaceVariant,
-            modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+            modifier = Modifier.padding(top = 14.dp, bottom = if (shelves) 0.dp else 6.dp),
         )
         books.forEach { b ->
             val p = progress(b)
             val st = app.state.stateOf(b.id)
             val reading = b.hasText && (!b.hasAudio || st.readAt > st.listenAt)
+            val row: @Composable () -> Unit = {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    // На полочке книга стоит не у самого края, рамку нажатия не
+                    // скругляем: она обрезала бы тень и верх книги.
+                    .then(if (shelves) Modifier.padding(start = 14.dp, end = 4.dp) else Modifier.clip(RoundedCornerShape(12.dp)))
                     .combinedClickable(onClick = { onCard(b) }, onLongClick = { onLong(b) })
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(top = if (shelves) 2.dp else 6.dp, bottom = if (shelves) 0.dp else 6.dp),
+                verticalAlignment = if (shelves) Alignment.Bottom else Alignment.CenterVertically,
             ) {
-                BookBody(app, b, p, pages(b), audio = false, downloading = null, eink = eink, modifier = Modifier.width(54.dp), tilt = false)
+                BookBody(
+                    app, b, p, pages(b), audio = false, downloading = null, eink = eink,
+                    modifier = Modifier.width(if (shelves) NOW_SHELF_BOOK else 54.dp), tilt = false, onShelf = shelves,
+                )
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(bottom = if (shelves) BOOK_FOOT + 10.dp else 0.dp)) {
                     Text(
                         shownTitle(b.title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, shadow = shade),
                         color = c.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -927,11 +969,16 @@ internal fun NowList(
                 // Чем занимался последним - залито, второе - контуром.
                 val canR = canRead(b)
                 val canL = canListen(b)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.padding(bottom = if (shelves) BOOK_FOOT + 6.dp else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     if (canR) NowAction(Glyphs.AutoStories, "читать", filled = reading || !canL) { onRead(b) }
                     if (canL) NowAction(androidx.compose.material.icons.Icons.Filled.PlayArrow, "слушать", filled = !reading || !canR) { onListen(b) }
                 }
             }
+            }
+            if (shelves) WoodRow(bookFoot(NOW_SHELF_BOOK), seed = abs(b.id.hashCode()), light = true) { row() } else row()
         }
         val more = total - books.size
         if (more > 0 || later > 0) {
@@ -957,6 +1004,9 @@ internal fun NowList(
         }
     }
 }
+
+/** Книга на полочке «Читаю» - мельче, чем на полках: рядом подпись и кнопки. */
+private val NOW_SHELF_BOOK = 64.dp
 
 private fun startedWord(n: Int) = plural(n, "начатая", "начатых", "начатых")
 private fun laterWord(n: Int) = plural(n, "отложенная", "отложенных", "отложенных")
@@ -1082,11 +1132,16 @@ private val LAMP_BULBS = (-40).dp
  * `lamp_chandelier`, цепь срезана ([lampTop]). Вокруг плафонов - тёплое
  * свечение; общий свет - [lampOver]. Выключается в «⋮».
  */
-private fun DrawScope.chandelier(img: androidx.compose.ui.graphics.ImageBitmap, cut: Int) {
+private fun DrawScope.chandelier(img: androidx.compose.ui.graphics.ImageBitmap, cut: Int, edgeY: Float) {
     val w = lampWidth(size.width.toDp()).toPx()
     val h = w * (img.height - cut) / img.width
     val x0 = (size.width - w) / 2
-    val c = Offset(size.width / 2, h * 0.38f)
+    // Где висит: верх карниза пересекает люстру на LAMP_CROSS её высоты - как на
+    // развёрнутом Fold, где она висит от самого верха (30.11.2026, владелец: «в
+    // сложенном виде люстру свисающей ниже, чтобы её пересекала деревяшка там
+    // же, где в разложенном»). Узкая люстра короче - висит ниже, на цепи длиннее.
+    val drop = (edgeY - h * LAMP_CROSS).coerceAtLeast(0f)
+    val c = Offset(size.width / 2, drop + h * 0.38f)
     drawCircle(
         Brush.radialGradient(
             0f to Color(0xFFFFD9A0).copy(alpha = 0.50f),
@@ -1098,15 +1153,44 @@ private fun DrawScope.chandelier(img: androidx.compose.ui.graphics.ImageBitmap, 
         radius = w * 0.95f,
         center = c,
     )
+    // Цепь выше люстры - та же цепь с картинки (её верх, срезанный [lampTop]),
+    // кусками снизу вверх до верхнего края экрана: звенья продолжают друг друга.
+    if (drop > 0.5f && cut > 0) {
+        val k = w / img.width
+        val chainH = cut * k
+        val side = img.width / 16
+        val sx = img.width / 2 - side
+        val dw = (side * 2 * k).toInt().coerceAtLeast(1)
+        val dx = (size.width / 2 - side * k).toInt()
+        var y = drop - chainH
+        while (y + chainH > 0f) {
+            drawImage(
+                img,
+                srcOffset = androidx.compose.ui.unit.IntOffset(sx, 0),
+                srcSize = androidx.compose.ui.unit.IntSize(side * 2, cut),
+                dstOffset = androidx.compose.ui.unit.IntOffset(dx, y.toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(dw, chainH.toInt().coerceAtLeast(1) + 1),
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+            )
+            y -= chainH
+        }
+    }
     drawImage(
         img,
         srcOffset = androidx.compose.ui.unit.IntOffset(0, cut),
         srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height - cut),
-        dstOffset = androidx.compose.ui.unit.IntOffset(x0.toInt(), 0),
+        dstOffset = androidx.compose.ui.unit.IntOffset(x0.toInt(), drop.toInt()),
         dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
         filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
     )
 }
+
+/**
+ * На какой доле высоты люстры (от верха огрызка цепи) её пересекает верх
+ * карниза: 0,65 - снято со скрина развёрнутого Fold владельца, где люстра
+ * висит от верхнего края и ему нравится.
+ */
+private const val LAMP_CROSS = 0.65f
 
 /** Кнопок справа в карнизе главной: поиск, Флибуста, статистика, «⋮». */
 internal const val BAR_BUTTONS = 4
@@ -1199,7 +1283,7 @@ internal fun Modifier.woodCrown(lamp: Boolean = false): Modifier {
             size = Size(size.width, 14.dp.toPx()),
         )
         // Люстра: позади названия и кнопок, ниже карниза - поверх полок.
-        lampImg?.let { chandelier(it, lampCut) }
+        lampImg?.let { chandelier(it, lampCut, y0) }
     }
 }
 
@@ -1210,6 +1294,15 @@ private val PLANK_FRONT = 13.dp
 
 /** Место под доской: кромка, днище (если полка выше глаза) и тень. */
 private val SHELF_SPACE = 30.dp
+
+/** Полочка «Читаю»: мельче доски шкафа, кромка тоньше, между полочками - меньше места. */
+private val LIGHT_D = 60.dp
+private val LIGHT_RECESS = 12.dp
+private val LIGHT_FRONT = 9.dp
+private val LIGHT_SPACE = 20.dp
+
+/** Медовая дымка поверх дуба полочки «Читаю»: светлее досок шкафа, чтобы отличались. */
+private val LIGHT_OAK = Color(0xFFFFE2B4).copy(alpha = 0.32f)
 
 /**
  * Ряд книг на полке - в перспективе камеры полки ([ShelfCam]). Книги стоят
@@ -1233,11 +1326,16 @@ internal fun WoodRow(
      * бэкграундом, не трогая другие полки»). Между секциями - стык панелей.
      */
     ownWall: Boolean = false,
+    /**
+     * Полочка «Читаю»: светлый дуб, тоньше и мельче доски шкафа, тень под ней
+     * мягкая со всех сторон - она висит на стенке сама по себе (30.11.2026).
+     */
+    light: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val cam = rememberShelfCam()
-    val board = rememberTex("wood_plank", seed)
-    val edge = rememberTex("wood_plank", seed)
+    val board = if (light) rememberTexNamed("wood_oak_panel") else rememberTex("wood_plank", seed)
+    val edge = if (light) rememberTexNamed("wood_oak_panel") else rememberTex("wood_plank", seed)
     val wall = rememberTexNamed("wood_wall")
     val origin = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
     // Доска едет вместе со своими книгами, когда ряд листают вбок (30.11.2026,
@@ -1263,11 +1361,11 @@ internal fun WoodRow(
     ) {
         header?.invoke()
         Box(Modifier.fillMaxWidth().onGloballyPositioned { origin.value = it.positionInWindow() }) {
-            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = false) }
+            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = false, light = light) }
             content()
-            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = true) }
+            Canvas(Modifier.matchParentSize()) { shelf(cam, origin.value, foot, board, edge, seed, pan.x, front = true, light = light) }
         }
-        Spacer(Modifier.height(SHELF_SPACE))
+        Spacer(Modifier.height(if (light) LIGHT_SPACE else SHELF_SPACE))
     }
 }
 
@@ -1286,18 +1384,19 @@ private fun DrawScope.shelf(
     seed: Int,
     panX: Float,
     front: Boolean,
+    light: Boolean = false,
 ) {
     val vy = cam.vp.y
     val z0 = cam.z0
-    val rec = RECESS_D.toPx()
-    val depth = SHELF_D.toPx()
+    val rec = (if (light) LIGHT_RECESS else RECESS_D).toPx()
+    val depth = (if (light) LIGHT_D else SHELF_D).toPx()
     val s = z0 / (z0 + depth)
     // Низ книг (на глубине rec) - в координатах окна.
     val ybW = o.y + size.height - foot.toPx()
     // Переднее ребро верха доски (глубина 0) и дальнее (у стенки).
     val yF = vy + (ybW - vy) * (z0 + rec) / z0
     val yBack = vy + (yF - vy) * s
-    val face = PLANK_FRONT.toPx()
+    val face = (if (light) LIGHT_FRONT else PLANK_FRONT).toPx()
     val yFb = yF + face
     val yUnder = vy + (yFb - vy) * s
     val w = size.width
@@ -1321,11 +1420,13 @@ private fun DrawScope.shelf(
         } else {
             drawPath(path, Color(0xFF7A5232))
         }
+        if (light) drawPath(path, LIGHT_OAK)
     }
     if (!front) {
-        // Задняя стенка темнеет к полке.
+        // Задняя стенка темнеет к полке (у полочки «Читаю» - нет: она уже
+        // экрана, и прямоугольник сумрака встал бы на стенке коробкой).
         val wallTo = l(minOf(yBack, yF))
-        drawRect(
+        if (!light) drawRect(
             Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)), startY = wallTo - 70.dp.toPx(), endY = wallTo),
             topLeft = Offset(0f, wallTo - 70.dp.toPx()),
             size = Size(w, 70.dp.toPx()),
@@ -1344,6 +1445,12 @@ private fun DrawScope.shelf(
         return
     }
     val f0 = l(yF)
+    if (light) {
+        // Полочка висит на стенке сама по себе: тень под ней мягкая со всех
+        // сторон, рисуется до кромки - кромка ложится поверх её верха.
+        val under = l(if (yFb < vy - 0.5f) vy + (yFb - vy) * s else yFb)
+        softShadow(4.dp.toPx(), under - 3.dp.toPx(), w - 4.dp.toPx(), under + 5.dp.toPx(), spread = 12.dp.toPx(), alpha = 0.6f, radius = 6.dp.toPx())
+    }
     // Кромка - та же доска; текстура привязана к кромке и не плывёт при прокрутке.
     translate(0f, f0) {
         if (edge != null) {
@@ -1352,7 +1459,15 @@ private fun DrawScope.shelf(
         } else {
             drawRect(Color(0xFF6A4528), size = Size(w, face))
         }
-        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.42f)), startY = 0f, endY = face), size = Size(w, face))
+        if (light) drawRect(LIGHT_OAK, size = Size(w, face))
+        drawRect(
+            Brush.verticalGradient(
+                if (light) listOf(Color.Black.copy(alpha = 0.04f), Color.Black.copy(alpha = 0.30f))
+                else listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.42f)),
+                startY = 0f, endY = face,
+            ),
+            size = Size(w, face),
+        )
         drawLine(Color(0xFFE8B983).copy(alpha = 0.55f), Offset(0f, 0f), Offset(w, 0f), strokeWidth = 1.4f)
         // Сколы и вмятины - постоянные для этой доски.
         var r = (seed and 0x7fffffff) or 1
@@ -1400,6 +1515,7 @@ private fun DrawScope.shelf(
         )
         shadowFrom = u0 + uh
     }
+    if (light) return
     // Тень доски на стенке под ней: свет сверху, тень длинная и мягкая -
     // плотная у самой доски, дальше тает (было 10 dp и обрывалось полосой).
     // Длиннее нельзя: под доской 30 dp до следующей секции, её стенка обрезала бы тень.
@@ -1416,93 +1532,6 @@ private fun DrawScope.shelf(
         topLeft = Offset(0f, shadowFrom),
         size = Size(w, shadowH),
     )
-}
-
-/** Цвета витрины за стеклом: тёмные буквы на светлом дубе. */
-internal val GlassScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFF6B3A12),
-    onPrimary = Color(0xFFFFF4E4),
-    surface = Color(0xFFD9BE9A),
-    onSurface = Color(0xFF26170B),
-    onSurfaceVariant = Color(0xFF4F3824),
-    outline = Color(0xFF8A6A48),
-    outlineVariant = Color(0xFFA8875F),
-)
-
-/**
- * «Читаю» - витриной за стеклом (30.11.2026, владелец: «там, где актив по
- * книгам, - с более светлым деревом и как будто за стеклом»): задник из
- * светлого дуба, утоплен в рамку из ореха (тени по краям), поверх - стекло:
- * блики наискосок и светлая кромка сверху.
- */
-@Composable
-internal fun GlassCaseOnWood(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    // Панель без стыков планок: у досок полок стык был в самой картинке и
-    // повторялся полосами (30.11.2026, владелец: «полоски на стыках»).
-    val oak = rememberTexNamed("wood_oak_panel")
-    val frame = rememberTexNamed("wood_wall")
-    MaterialTheme(colorScheme = GlassScheme) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides GlassScheme.onSurface) {
-            Box(
-                modifier
-                    .fillMaxWidth()
-                    .shadow(10.dp, RoundedCornerShape(8.dp))
-                    .drawBehind {
-                        val r = 8.dp.toPx()
-                        val fw = 7.dp.toPx()
-                        if (frame != null) {
-                            frame.tile(0.6f, 0f, 0f)
-                            drawRect(frame.brush)
-                        } else {
-                            drawRect(Color(0xFF3A2416))
-                        }
-                        drawRect(Color.Black.copy(alpha = 0.22f))
-                        val inner = Path().apply {
-                            addRoundRect(androidx.compose.ui.geometry.RoundRect(fw, fw, size.width - fw, size.height - fw, CornerRadius(r * 0.5f, r * 0.5f)))
-                        }
-                        clipPath(inner) {
-                            if (oak != null) {
-                                oak.tile(1f, 0f, 0f)
-                                drawRect(oak.brush)
-                            } else {
-                                drawRect(Color(0xFFB88A5C))
-                            }
-                            // Светлее, чем полки: дымка стекла.
-                            drawRect(Color.White.copy(alpha = 0.34f))
-                            val sh = 12.dp.toPx()
-                            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), startY = fw, endY = fw + sh))
-                            drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent), startX = fw, endX = fw + sh))
-                            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.20f)), startX = size.width - fw - sh, endX = size.width - fw))
-                            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.16f)), startY = size.height - fw - sh, endY = size.height - fw))
-                        }
-                        drawLine(Color(0xFFE8B983).copy(alpha = 0.35f), Offset(r, 1f), Offset(size.width - r, 1f), strokeWidth = 1.2f)
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        // Стекло поверх книг: два блика наискосок, лёгкая синева, кромка.
-                        val fw = 7.dp.toPx()
-                        clipRect(fw, fw, size.width - fw, size.height - fw) {
-                            drawRect(
-                                Brush.linearGradient(
-                                    0f to Color.Transparent,
-                                    0.30f to Color.Transparent,
-                                    0.36f to Color.White.copy(alpha = 0.11f),
-                                    0.40f to Color.White.copy(alpha = 0.03f),
-                                    0.46f to Color.White.copy(alpha = 0.08f),
-                                    0.52f to Color.Transparent,
-                                    1f to Color.Transparent,
-                                    start = Offset(0f, 0f),
-                                    end = Offset(size.width, size.height),
-                                )
-                            )
-                            drawRect(Color(0xFFE8F2FF).copy(alpha = 0.04f))
-                            drawLine(Color.White.copy(alpha = 0.35f), Offset(fw, fw + 1f), Offset(size.width - fw, fw + 1f), strokeWidth = 1.2f)
-                        }
-                    }
-                    .padding(horizontal = 21.dp, vertical = 11.dp),
-            ) { content() }
-        }
-    }
 }
 
 /** Круглая кнопка «читать» или «слушать» с подписью - у книги в «Читаю». */
@@ -1688,14 +1717,15 @@ private fun spineColor(app: SlushalkaApp, book: Book): Color {
         if (value != null) return@produceState
         val tree = app.state.treeOf(book)
         val bmp = Covers.cached(book.id) ?: tree?.let { runCatching { Covers.load(app, it, book, app.texts) }.getOrNull() }
-        val t = bmp?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { coverAverage(it) } }
+        val t = bmp?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { coverTone(it) ?: coverAverage(it) } }
         if (t != null) {
             SpineTones.cache.put(book.id, t)
             value = t
         }
     }
-    // Средний цвет обложки, чуть темнее (владелец, 29.11.2026): переплёт - ткань
-    // или картон, а не глянец.
+    // Главный цвет обложки, чуть темнее (владелец, 29.11.2026: переплёт - ткань
+    // или картон, а не глянец; 30.11 - «главный господствующий цвет»): крышки
+    // и торцы - того же цвета, что корешок ([SpineArt]).
     return tone?.let { androidx.compose.ui.graphics.lerp(Color(it), Color.Black, 0.22f) } ?: fallbackSpine(book)
 }
 
@@ -1808,7 +1838,7 @@ internal fun SpineBook(
                 } else {
                     drawRect(base, topLeft = Offset(0f, top), size = Size(sw, hp))
                 }
-                binding?.let { drawRect(it.tex.brush, topLeft = Offset(0f, top), size = Size(sw, hp), alpha = if (it.leather) 1f else 0.45f) }
+                binding?.let { drawRect(it.tex.brush, topLeft = Offset(0f, top), size = Size(sw, hp), alpha = if (it.leather) 1f else CLOTH_ALPHA) }
             // Объём: корешок скруглён - края в тени, блик левее середины.
             drawRect(
                 Brush.horizontalGradient(

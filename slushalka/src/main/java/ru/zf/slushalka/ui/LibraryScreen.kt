@@ -67,7 +67,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -441,7 +440,7 @@ fun LibraryScreen(
                     onClick = { menuFor = e }, onLongClick = { quickFor = e }, modifier = mod,
                 )
             }
-            wood && cell is ShelfCell.Stack -> SeriesPile(app, cell.books, ::pagesFor, mod.clickable { push("ser:" + cell.name) })
+            wood && cell is ShelfCell.Stack -> SeriesPile(app, cell.books, ::pagesFor, ::pr, { has(it).audio }, mod.clickable { push("ser:" + cell.name) })
             wood && cell is ShelfCell.Head -> WoodLabel(cell.title, cell.note.takeIf { it.isNotBlank() }, null, mod)
             else -> when (cell) {
             is ShelfCell.One -> {
@@ -802,9 +801,12 @@ fun LibraryScreen(
                                         onMoreNow = { push(PAGE_NOW) },
                                         onLater = { push(PAGE_LATER) },
                                         modifier = Modifier.padding(bottom = 6.dp),
+                                        shelves = wood,
                                     )
                                 }
-                                if (wood) GlassCaseOnWood(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) { list() }
+                                // На дереве - полочки из светлого дуба на стенке шкафа, по
+                                // книге на каждой (30.11.2026; до того - витрина за стеклом).
+                                if (wood) MaterialTheme(colorScheme = WoodScheme) { Box(Modifier.padding(horizontal = 16.dp)) { list() } }
                                 else Box(Modifier.padding(horizontal = 16.dp)) { list() }
                             }
                         }
@@ -1795,13 +1797,12 @@ private fun BarButton(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
+        // Тень - три полупрозрачные копии со сдвигом, а не размытие: `blur` -
+        // слой RenderEffect на каждый значок, на эмуляторе с ним падала графика.
         if (shade) {
-            glyph(
-                Color.Black.copy(alpha = 0.6f),
-                Modifier
-                    .offset(y = 1.5.dp)
-                    .blur(2.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
-            )
+            glyph(Color.Black.copy(alpha = 0.28f), Modifier.offset(x = (-0.7).dp, y = 1.6.dp))
+            glyph(Color.Black.copy(alpha = 0.28f), Modifier.offset(x = 0.7.dp, y = 1.6.dp))
+            glyph(Color.Black.copy(alpha = 0.22f), Modifier.offset(y = 2.6.dp))
         }
         glyph(androidx.compose.material3.LocalContentColor.current, Modifier)
     }
