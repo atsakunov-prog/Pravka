@@ -23,7 +23,7 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import (asks, cal, db, did, digest, focus, guard, ideas, insights, krug, meetings, nest, people, phone, place, spend,
+from . import (asks, cal, db, did, rhythm, digest, focus, guard, ideas, insights, krug, meetings, nest, people, phone, place, spend,
                todo, twins, zas, zasechka)
 
 log = logging.getLogger("dela.store")
@@ -54,7 +54,9 @@ TASK_FIELDS = {
 FEATURES = ["remind", "svod", "people", "dictations", "groups", "krug", "meetings", "tree", "place", "options",
             "digest", "zasechka", "phone", "spend", "digest_crm", "people_new", "people_link", "meeting_touch", "deal_steps",
             "privacy", "context_index", "claude_guard", "nest", "debug", "capture", "capture_model", "ideas", "did",
-            "remind_phone", "speaker_link", "people_final", "plan", "asks", "talk_answers", "todo", "zas", "cal"]
+            "remind_phone", "speaker_link", "people_final", "plan", "asks", "talk_answers", "todo", "zas", "cal", "rhythm"]
+# «rhythm» — регулярное и нерегулярное (01.12.2026, rhythm.py): вид rhythm — выполнения дел с повтором по дням недели и
+# по неделям из книги выполнений и сколько сделано нерегулярного; веб собирает «Распорядок» и страницу «Ритм».
 # «cal» — календарь Google рядом с делами (dela_0040, 23.11.2026, cal.py): операция cal.put (служба встреч кладёт окно
 # событий), вид cal (since, until) — веб /t рисует встречи в «Сегодня», «Предстоящем» и сетке календаря.
 # «zas» — лента Засечки на сервере (dela_0038, 26.10.2026, zas.py, contract/dela-zas.json): поле zas синка (режим и окно
@@ -2903,6 +2905,8 @@ twins.register(VIEWS, OpError, FEATURES)  # и вид calls — звонки д�
 phone.register(HANDLERS, VIEWS, OpError)
 # Календарь Google (dela_0040): окно событий от службы встреч и вид cal (cal.py).
 cal.register(HANDLERS, VIEWS, OpError)
+# Ритм (01.12.2026): счёт регулярного и нерегулярного по книге выполнений (rhythm.py).
+rhythm.register(VIEWS, OpError)
 # Книга трат Claude (dela_0017): итоги дней от телефона и сборщика «Дома», «советы прочитаны», вид spend (spend.py).
 spend.register(HANDLERS, VIEWS, OpError)
 # «Только тебе» (dela_0027, аудит №8–11; место этапа 6): наблюдения только владельцу — insight.*, вид insights.
