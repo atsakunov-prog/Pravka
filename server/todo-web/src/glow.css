@@ -506,3 +506,65 @@ button.dp-time:hover { color: var(--accent-text); text-decoration: underline dot
 :root[data-theme="dark"] .dp-row.drop .dp-main { box-shadow: -6px 0 16px -8px var(--accent); }
 :root[data-theme="dark"] .m.reach { text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); }
 @media (max-width: 750px) { button.dp-time { font-size: 11.5px; } .dp-add-in { margin-left: 8px; } }
+
+/* ── Ритм (01.12.2026, ui/Rhythm.tsx): «Распорядок» на «Сегодня» и страница регулярного ── */
+.routine { margin: 4px 0 10px; padding: 8px 10px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); }
+.routine-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--fg2); text-transform: uppercase; letter-spacing: .04em; }
+.routine-h .n { font-weight: 600; color: var(--fg3); text-transform: none; letter-spacing: 0; }
+.routine-h .right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.routine-link { font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--accent-text); }
+.routine-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.routine-empty { font-size: 12.5px; color: var(--fg3); margin-top: 6px; }
+.rt { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 5px; border-radius: 15px; border: 1px solid var(--border);
+  background: var(--bg2); font-size: 13px; max-width: 100%; }
+.rt-t { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-e { font-size: 11px; color: var(--fg3); }
+.rt.late { border-color: color-mix(in srgb, var(--d-tom, #e0a040) 55%, var(--border)); }
+.rt.done { opacity: .55; }
+.rt.done .rt-t { text-decoration: line-through; }
+.rt-cb { flex: none; width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; border: 1.5px solid var(--fg3); color: transparent; background: none; }
+button.rt-cb:hover { border-color: var(--ok); color: var(--ok); }
+.rt-cb.on { border-color: var(--ok); background: var(--ok); color: var(--bg); }
+.rt-cb.ghost { border-style: dashed; opacity: .5; }
+.rh-bal { margin: 4px 0 18px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--raised); display: flex; flex-direction: column; gap: 8px; }
+.rh-bal-row { display: grid; grid-template-columns: 120px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.rh-bal-row span { color: var(--fg2); }
+.rh-bar { display: block; width: 140px; height: 6px; border-radius: 3px; background: var(--div2); overflow: hidden; }
+.rh-bar i { display: block; height: 100%; background: var(--ok); border-radius: 3px; }
+.rh-mix { display: flex; height: 22px; border-radius: 11px; overflow: hidden; font-size: 11px; font-weight: 600; }
+.rh-mix i { display: flex; align-items: center; justify-content: center; font-style: normal; white-space: nowrap; overflow: hidden; color: var(--bg); min-width: 0; }
+.rh-mix .reg { background: var(--ok); }
+.rh-mix .irr { background: var(--accent); }
+.rh-group .sect-h .act { display: inline-flex; align-items: center; gap: 3px; }
+.rh-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 4px; border-bottom: 1px solid var(--div); }
+.rh-main { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
+.rh-t { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-m { font-size: 11.5px; color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-row.practice .rh-t { color: var(--fg2); }
+.rh-make { flex: none; height: 28px; font-size: 12px; padding: 0 10px; }
+.rh-dots { flex: none; display: inline-flex; gap: 3px; }
+.rh-dots i { width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font-size: 9.5px; font-style: normal; color: var(--fg3); opacity: .45; }
+.rh-dots i.plan { opacity: 1; border: 1.5px solid var(--border); }
+.rh-dots i.done { opacity: 1; background: var(--ok); border-color: var(--ok); color: var(--bg); font-weight: 700; }
+.rh-dots i.today { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.rh-dots i.future.plan { border-style: dashed; }
+.rh-count { flex: none; font-size: 12px; color: var(--fg3); }
+.rh-count.ok { color: var(--ok); }
+:root[data-theme="dark"] .routine, :root[data-theme="dark"] .rh-bal { background: rgba(27, 25, 22, .72); border-color: var(--glass-line);
+  background-image: radial-gradient(90% 140% at 0% 0%, color-mix(in srgb, var(--ok) 8%, transparent), transparent 70%); }
+:root[data-theme="dark"] .rt { background: rgba(255, 240, 220, .04); border-color: var(--glass-line); }
+:root[data-theme="dark"] .rt-cb.on, :root[data-theme="dark"] .rh-dots i.done { box-shadow: 0 0 10px -2px var(--ok); }
+:root[data-theme="dark"] .rh-mix .reg { box-shadow: inset 0 0 12px rgba(255, 255, 255, .15); }
+@media (max-width: 750px) {
+  .rh-bal-row { grid-template-columns: 1fr; gap: 2px; }
+  .rh-bar { width: 100%; }
+  .rh-dots i { width: 15px; height: 15px; font-size: 8.5px; }
+  .rh-make { height: 26px; font-size: 11.5px; padding: 0 8px; }
+}
+.rh-loose .sect-h { color: var(--fg2); }
+.rh-hint { font-size: 12.5px; color: var(--fg3); padding: 4px 4px 8px 30px; }
+/* точки недели — читаемее: план — контуром, сделано — заливкой, пропущено — тёплым, сегодня — тонким кольцом */
+.rh-dots i { opacity: .3; font-size: 10px; }
+.rh-dots i.plan { opacity: 1; border: 1.5px solid color-mix(in srgb, var(--fg2) 55%, transparent); color: var(--fg2); }
+.rh-dots i.plan.missed { border-color: color-mix(in srgb, var(--d-over) 65%, transparent); color: var(--d-over); }
+.rh-dots i.today { box-shadow: 0 0 0 1.5px var(--accent); }

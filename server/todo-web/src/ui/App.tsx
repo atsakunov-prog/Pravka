@@ -32,6 +32,7 @@ import { BallView } from './Ball.tsx';
 import { NewView } from './Bell.tsx';
 import { PlanView } from './Plan.tsx';
 import { WeekView } from './Week.tsx';
+import { RhythmView } from './Rhythm.tsx';
 import { startCal } from '../cal.ts';
 import { install as installTouchDrag } from '../touchdrag.ts';
 import { draggingId } from './TaskList.tsx';
@@ -183,6 +184,7 @@ function Body() {
     case 'today': return <TodayView />;
     case 'day': return <TodayView day={id} key={id} />; // любой день, «Завтра» (23.11.2026)
     case 'upcoming': return <UpcomingView />;
+    case 'rhythm': return <RhythmView />; // регулярное и нерегулярное, баланс (01.12.2026)
     case 'project': return <ProjectView id={id!} key={id} />;
     case 'deal': return <DealView id={id!} key={id} />;
     case 'label': return <LabelView name={id!} key={id} />;

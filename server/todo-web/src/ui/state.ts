@@ -1,6 +1,6 @@
 // Состояние экрана (не данных): открытое окно задачи, быстрый ввод, поиск, выбранные строки, боковая панель.
 import { emit } from '../store.ts';
-import type { Id } from '../types.ts';
+import type { Id, Recur } from '../types.ts';
 
 export interface QuickDefaults {
   project_id?: Id | null;
@@ -8,6 +8,8 @@ export interface QuickDefaults {
   section_id?: Id | null;
   due_date?: string | null;
   due_time?: string | null; // «+» в окне ленты дня — дело сразу на начало окна (23.11.2026)
+  recur?: Recur | null; // «+» в «Ритме» и «Распорядке» — сразу регулярное (01.12.2026)
+  due_rule?: string | null;
   focus_on?: string | null;
   why_id?: Id | null;
   directions?: string[]; // направление дерева жизни без цели (вид направления, «~Здоровье» в строке)

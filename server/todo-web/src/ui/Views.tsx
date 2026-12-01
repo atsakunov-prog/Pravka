@@ -4,6 +4,7 @@ import { api, uuid } from '../api.ts';
 import { CalendarView, CalTray } from './Calendar.tsx';
 import { CalStale } from './Events.tsx';
 import { DayPlanView, NowBlock, nowBlock, planFor, RestHead } from './DayPlan.tsx';
+import { RoutineBar } from './Rhythm.tsx';
 import { dayEvents } from '../cal.ts';
 import { LEVEL_NAME, projStatus } from '../projstatus.ts';
 import type { Chain } from '../order.ts';
@@ -242,10 +243,12 @@ export function TodayView({ day }: { day?: string }) {
   useStore();
   const d = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : S.today;
   const isToday = d === S.today;
-  const over = isToday ? overdue() : [];
+  // Регулярное (дело с повтором) — в «Распорядке», а не в «Просрочено» и не среди дел (01.12.2026): пропущенная вчера
+  // зарядка — сегодняшняя, а не долг.
+  const over = isToday ? overdue().filter((t) => !t.recur) : [];
   const all = dayList(d);
   const plan = planFor(d);
-  const rest = all.filter((t) => plan.untimed.includes(t));
+  const rest = all.filter((t) => plan.untimed.includes(t) && !t.recur);
   const [openOver, setOpenOver] = useState(true);
   const n = over.length + all.length;
   const reschedule = (el: HTMLElement) => openPop(el, (close) => (
@@ -283,6 +286,7 @@ export function TodayView({ day }: { day?: string }) {
           {dayHead(d, S.today).join(' · ')}<span className="n">{all.length || ''}</span>
         </div>
         <CalStale />
+        <RoutineBar day={d} />
         <DayPlanView day={d} />
         {plan.items.length ? <RestHead day={d} count={rest.length} /> : null}
         {groups.length === 1 && !groups[0].title

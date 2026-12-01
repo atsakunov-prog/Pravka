@@ -15,6 +15,7 @@ import { Icon, TodayIcon } from './icons.tsx';
 import { openPop } from './pop.tsx';
 import { openDialog, openDictate, openQuick, toggleSide, UI } from './state.ts';
 import { draggingId } from './TaskList.tsx';
+import { regularDueCount } from '../rhythm.ts';
 
 function Item({ href, icon, label, count, on, sub, onDropTask, tw, dc, hot }: {
   href: string; icon: React.ReactNode; label: string; count?: number; on?: boolean; sub?: number;
@@ -87,6 +88,8 @@ export function SideContent() {
         <Item href="#/inbox" icon={<Icon name="inbox" size={20} />} label="Входящие" count={c.inbox} on={at('inbox')} onDropTask={move(null)} />
         <Item href="#/today" icon={<TodayIcon day={+(S.today || '00').slice(8, 10)} size={20} />} label="Сегодня" count={c.today} on={at('today')} onDropTask={(id) => { const t = S.tasks.get(id); if (t) setDue(t, { due_date: S.today }); }} />
         <Item href="#/upcoming" icon={<Icon name="upcoming" size={20} />} label="Предстоящее" on={at('upcoming')} />
+        {/* Регулярное и нерегулярное (01.12.2026): число — регулярного на сегодня ещё не сделано */}
+        <Item href="#/rhythm" icon={<Icon name="repeat" size={20} />} label="Ритм" count={regularDueCount() || undefined} on={at('rhythm')} />
         <Item href="#/ball/owed" icon={<Icon name="arrowUp" size={20} />} label="Ждут от меня" count={b.owed} hot={b.owed > 0} on={at('ball', 'owed')} />
         <Item href="#/ball/waiting" icon={<Icon name="users" size={20} />} label="Жду от других" count={b.waiting} hot={b.nudge > 0} on={at('ball', 'waiting')} />
         <Item href="#/filters" icon={<Icon name="filters" size={20} />} label="Фильтры и метки" on={at('filters') || at('filter') || at('label')} />
