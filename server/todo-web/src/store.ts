@@ -447,3 +447,13 @@ export async function saveNowOrder(ids: Id[]) {
   emit();
   await op1({ op: 'user.settings', settings: { now_order: ids } });
 }
+/** Плашки «Моё» (#/my, 02.12.2026) — свой ключ верхнего уровня, как now_order, а не внутри todo: сервер сливает
+ *  настройки только по верхним ключам, и старая вкладка /t, сохраняя свой todo целиком, иначе стёрла бы плашки. */
+export function myCardsRaw(): unknown {
+  return S.me?.settings?.my;
+}
+export async function saveMyCards(cards: unknown[]) {
+  if (S.me) S.me.settings = { ...(S.me.settings || {}), my: cards };
+  emit();
+  await op1({ op: 'user.settings', settings: { my: cards } });
+}

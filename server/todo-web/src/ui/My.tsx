@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { cls } from '../lib.ts';
 import { addCard, cardsOf, dropCard, moveLabels, onCard, renameCard, shiftCard, type MyCard } from '../my.ts';
-import { S, saveNowOrder, saveTodo, setTask, toast, todoSettings, useStore } from '../store.ts';
+import { myCardsRaw, S, saveMyCards, saveNowOrder, setTask, toast, useStore } from '../store.ts';
 import type { Task } from '../types.ts';
 import { labelTasks, nowList } from '../views.ts';
 import { Icon } from './icons.tsx';
@@ -15,12 +15,13 @@ import { openPop } from './pop.tsx';
 import type { QuickDefaults } from './state.ts';
 import { draggingId, setDragId, TaskList, type Mark } from './TaskList.tsx';
 
-export const myCards = (): MyCard[] => cardsOf(todoSettings().my);
+export const myCards = (): MyCard[] => cardsOf(myCardsRaw());
 
-/** Плашки целиком — в личные настройки; отмена — прежний список (убрал плашку по ошибке — вернул одним касанием). */
+/** Плашки целиком — в личные настройки (users.settings.my); отмена — прежний список (убрал плашку по ошибке — вернул
+ *  одним касанием). */
 function saveCards(next: MyCard[], said?: string) {
   const was = myCards();
-  saveTodo({ my: next }).then(() => { if (said) toast(said, () => saveTodo({ my: was }).catch(() => {})); }, () => {});
+  saveMyCards(next).then(() => { if (said) toast(said, () => saveMyCards(was).catch(() => {})); }, () => {});
 }
 
 function toToday(t: Task) {

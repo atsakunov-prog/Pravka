@@ -1,6 +1,5 @@
 // Строки, как их отдаёт сервер Дел (/api/sync, tasks.v_tasks и таблицы crm). Поля — только те, что читает новый веб;
 // остальное едет как есть (index signature), чтобы правка сервера не ломала сборку.
-import type { MyCard } from './my.ts';
 
 export type Id = string;
 
@@ -173,5 +172,4 @@ export interface TodoSettings {
   layout?: Record<string, 'list' | 'board'>;
   planned?: string;          // «План дня» сделан в этот день (23.11.2026)
   reviewed?: string;         // «Неделя» разобрана в этот день
-  my?: MyCard[];             // плашки «Моё» (#/my, 02.12.2026): метка дел и название
 }
