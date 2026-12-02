@@ -42,6 +42,9 @@ export interface RowOpts {
    *  телефоне (наведения там нет), кнопки наведения в этом виде спрятаны (glow.css, .my .tacts). */
   onRemove?: (t: Task) => void;
   removeTitle?: string;
+  /** «Моё»: строка без шума — название, срок и проект (Саша 02.12: «давай уберём шум»); люди, «написать», метки,
+   *  дерево, комментарии и заметка — в окне дела по тапу. */
+  bare?: boolean;
 }
 
 export function Checkbox({ t, onDone }: { t: Task; onDone?: () => void }) {
@@ -63,7 +66,7 @@ export function Checkbox({ t, onDone }: { t: Task; onDone?: () => void }) {
   );
 }
 
-export function Meta({ t, showProject, hideDate, hideDir, inPlan }: { t: Task; showProject?: boolean; hideDate?: boolean; hideDir?: boolean; inPlan?: boolean }) {
+export function Meta({ t, showProject, hideDate, hideDir, inPlan, bare }: { t: Task; showProject?: boolean; hideDate?: boolean; hideDir?: boolean; inPlan?: boolean; bare?: boolean }) {
   const today = S.today;
   const kids = childrenOf(t.id);
   const kidsDone = kids.filter((k) => k.status === 'done').length;
@@ -88,6 +91,19 @@ export function Meta({ t, showProject, hideDate, hideDir, inPlan }: { t: Task; s
   if (t.deadline) {
     const near = (Date.parse(t.deadline) - Date.parse(today)) / 864e5 < 7;
     items.push(<span key="dl" className={'m' + (t.deadline < today ? ' d-over' : near ? ' d-tom' : '')}><Icon name="deadline" size={12} />{deadlineWords(t.deadline, today)}</span>);
+  }
+  // «Моё» (02.12.2026): срок и дедлайн — выше, дальше только проект (и сделка — связь с CRM); без проекта — ничего,
+  // «Входящие» в этом виде — тоже шум.
+  if (bare) {
+    if (proj) {
+      items.push(
+        <span key="pr" className="m where">
+          {t.deal_id ? `${proj.name} / ${dealShort(t.deal_id)}` : proj.name}
+          <span className="hash" style={{ color: projectColor(proj), fontSize: 13 }}>#</span>
+        </span>,
+      );
+    }
+    return items.length ? <div className="tmeta">{items}</div> : null;
   }
   // Длительность у дела без часа (23.11.2026): по ней лента дня считает, влезает ли день; у дела с часом она — в ленте.
   if (t.estimate_min && !t.due_time && t.status === 'open') items.push(<span key="est" className="m est">{t.estimate_min >= 60 ? `${Math.floor(t.estimate_min / 60)} ч${t.estimate_min % 60 ? ' ' + (t.estimate_min % 60) : ''}` : t.estimate_min + ' мин'}</span>);
@@ -200,8 +216,8 @@ export function TaskRow({ t, opts = {} }: { t: Task; opts?: RowOpts }) {
       <Checkbox t={t} />
       <div className="tbody">
         <div className="ttl">{t.title}</div>
-        {t.notes ? <div className="tdesc">{t.notes.split('\n')[0]}</div> : null}
-        <Meta t={t} showProject={opts.showProject} hideDate={opts.hideDate} hideDir={opts.hideDir} inPlan={opts.inPlan} />
+        {t.notes && !opts.bare ? <div className="tdesc">{t.notes.split('\n')[0]}</div> : null}
+        <Meta t={t} showProject={opts.showProject} hideDate={opts.hideDate} hideDir={opts.hideDir} inPlan={opts.inPlan} bare={opts.bare} />
         {opts.placeBtn && t.status === 'open' ? (
           <button className="place-btn" onClick={(e) => { e.stopPropagation(); pickPlace(e.currentTarget, t); }}><Icon name="tree" size={13} />Разложить</button>
         ) : null}

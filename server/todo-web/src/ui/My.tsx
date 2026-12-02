@@ -63,7 +63,7 @@ function Card({ title, hot, tasks, add, onTask, rowDrop, onRemove, removeTitle, 
         {tasks.length ? <span className="my-n">{tasks.length}</span> : null}
         {menu}
       </div>
-      <TaskList tasks={tasks} nest={false} rowOpts={{ showProject: true, onRemove, removeTitle }} add={add} addLabel="Добавить"
+      <TaskList tasks={tasks} nest={false} rowOpts={{ showProject: true, bare: true, onRemove, removeTitle }} add={add} addLabel="Добавить"
         drop={{ nest: false, onDrop: rowDrop }} empty={<div className="my-empty">{empty}</div>} />
     </section>
   );
