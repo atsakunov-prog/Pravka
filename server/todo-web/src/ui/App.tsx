@@ -33,6 +33,7 @@ import { NewView } from './Bell.tsx';
 import { PlanView } from './Plan.tsx';
 import { WeekView } from './Week.tsx';
 import { RhythmView } from './Rhythm.tsx';
+import { MyView } from './My.tsx';
 import { startCal } from '../cal.ts';
 import { install as installTouchDrag } from '../touchdrag.ts';
 import { draggingId } from './TaskList.tsx';
@@ -185,6 +186,7 @@ function Body() {
     case 'day': return <TodayView day={id} key={id} />; // любой день, «Завтра» (23.11.2026)
     case 'upcoming': return <UpcomingView />;
     case 'rhythm': return <RhythmView />; // регулярное и нерегулярное, баланс (01.12.2026)
+    case 'my': return <MyView />; // «Моё»: «Сегодня» и плашки, без панели (02.12.2026; снаружи — my.<домен>)
     case 'project': return <ProjectView id={id!} key={id} />;
     case 'deal': return <DealView id={id!} key={id} />;
     case 'label': return <LabelView name={id!} key={id} />;
@@ -380,8 +382,10 @@ export function App() {
   const tab = (view: string, icon: React.ReactNode, label: string, onTask?: (t: Task) => void, spring?: boolean) => (
     <NavTab view={view} on={r.view === view || (view === 'now' && r.view === '')} icon={icon} label={label} onTask={onTask} spring={spring} />
   );
+  // «Моё» — самый простой вид: без боковой панели, нижних вкладок, «+» и строки Claude (glow.css, .app.simple).
+  const simple = r.view === 'my';
   return (
-    <div className={'app' + (UI.sideOff ? ' side-off' : '') + (UI.sideMobile ? ' side-m' : '')}>
+    <div className={'app' + (UI.sideOff ? ' side-off' : '') + (UI.sideMobile ? ' side-m' : '') + (simple ? ' simple' : '')}>
       {UI.sideMobile ? <div className="side-scrim" onClick={toggleSide} /> : null}
       <aside className="side"><SideContent /></aside>
       <main className="main">

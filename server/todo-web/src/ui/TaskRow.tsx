@@ -38,6 +38,10 @@ export interface RowOpts {
   placeBtn?: boolean;
   /** В ленте дня: время — слева в ленте, в строке его нет. */
   inPlan?: boolean;
+  /** «Моё» (#/my): крестик в строке — убрать с плашки или из «Сегодня»; дело при этом остаётся в Делах. Виден и на
+   *  телефоне (наведения там нет), кнопки наведения в этом виде спрятаны (glow.css, .my .tacts). */
+  onRemove?: (t: Task) => void;
+  removeTitle?: string;
 }
 
 export function Checkbox({ t, onDone }: { t: Task; onDone?: () => void }) {
@@ -202,6 +206,10 @@ export function TaskRow({ t, opts = {} }: { t: Task; opts?: RowOpts }) {
           <button className="place-btn" onClick={(e) => { e.stopPropagation(); pickPlace(e.currentTarget, t); }}><Icon name="tree" size={13} />Разложить</button>
         ) : null}
       </div>
+      {opts.onRemove && t.status === 'open' ? (
+        <button className="icon-btn sm row-rm" title={opts.removeTitle || 'Убрать'} aria-label={opts.removeTitle || 'Убрать'}
+          onClick={(e) => { e.stopPropagation(); opts.onRemove!(t); }}><Icon name="x" size={16} /></button>
+      ) : null}
       {t.status === 'open' ? (
         <div className="tacts d-only" onClick={(e) => e.stopPropagation()}>
           <button className="icon-btn sm" title="Изменить" onClick={() => openTask(t.id, true)}><Icon name="pencil" size={18} /></button>

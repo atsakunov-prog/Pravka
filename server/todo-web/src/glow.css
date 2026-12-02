@@ -568,3 +568,38 @@ button.rt-cb:hover { border-color: var(--ok); color: var(--ok); }
 .rh-dots i.plan { opacity: 1; border: 1.5px solid color-mix(in srgb, var(--fg2) 55%, transparent); color: var(--fg2); }
 .rh-dots i.plan.missed { border-color: color-mix(in srgb, var(--d-over) 65%, transparent); color: var(--d-over); }
 .rh-dots i.today { box-shadow: 0 0 0 1.5px var(--accent); }
+
+/* ── «Моё» (#/my, 02.12.2026): «Сегодня» и плашки друг за другом. Самый простой вид — без боковой панели, нижних
+   вкладок, «+» и строки Claude; большой список — ссылкой «Все дела». Плашка — стекло как у карточек Круга. ── */
+.app.simple .side, .app.simple .side-scrim, .app.simple .bottom-nav, .app.simple .fab, .app.simple .claude { display: none; }
+.my { max-width: 720px; margin: 0 auto; padding: 18px 20px 120px; }
+.my-top { display: flex; align-items: baseline; gap: 12px; margin: 6px 2px 16px; }
+.my-top h1 { font-size: 28px; font-weight: 700; line-height: 34px; margin: 0; letter-spacing: -.3px; }
+.my-day { color: var(--fg2); font-size: 14px; }
+.my-all { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--accent-text); font-size: 14px; white-space: nowrap; }
+.my-card { margin-bottom: 14px; padding: 10px 14px 4px; border-radius: 14px; background: var(--raised); border: 1px solid var(--border);
+  transition: border-color .15s, box-shadow .15s; }
+.my-card.hot { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent); }
+.my-card.drop { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent); }
+.my-ch { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 700; font-size: 16px; }
+.my-title { min-width: 0; flex: 0 1 auto; }
+.my-card.hot .my-title { color: var(--accent-text); }
+.my-n { color: var(--fg3); font-weight: 400; font-size: 13px; }
+.my-more { margin-left: auto; }
+.my .task { background: transparent; }
+.my .tacts { display: none !important; }
+.row-rm { flex: none; align-self: center; color: var(--fg3); }
+.row-rm:hover { color: var(--fg); }
+.my-empty { color: var(--fg3); font-size: 13px; line-height: 18px; padding: 6px 0 8px; }
+.my-input { width: 100%; font: inherit; font-weight: 700; background: transparent; border: 0; border-bottom: 1px solid var(--accent); outline: none;
+  padding: 4px 0; color: var(--fg); }
+.my-new { padding: 12px 14px; }
+.my-add { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--accent-text);
+  border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.my-add:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.my-hint { color: var(--fg3); font-size: 13px; margin: 12px 2px; }
+@media (max-width: 750px) {
+  .my { padding: 8px 12px 80px; }
+  .my-top h1 { font-size: 24px; line-height: 30px; }
+  .my-card { padding: 8px 12px 2px; }
+}
