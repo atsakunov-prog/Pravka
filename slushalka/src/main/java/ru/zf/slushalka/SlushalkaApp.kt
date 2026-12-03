@@ -124,6 +124,8 @@ class SlushalkaApp : Application() {
             scope.launch { state.syncPush(bookId) }
         }
         shelf = ru.zf.slushalka.data.ShelfSync(this)
+        // Разбор, заказанный впрок, ждёт книгу на сервере - подтолкнуть выгрузку.
+        razbor.onWant = { shelf.pumpUploads() }
         state = AppState(this)
         cloudBooks = ru.zf.slushalka.data.CloudBooks(this)
         catalog = CatalogState(this)

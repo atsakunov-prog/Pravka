@@ -32,6 +32,13 @@ import ru.zf.slushalka.text.BookText
  * «заказан» → «готовится» → «готово» или «ошибка». Поэтому заказать можно
  * только книгу домашней библиотеки ([canOrder]): сервер разбирает текст из
  * своей папки.
+ *
+ * Книга, которой на сервере ещё нет (только что скачана с Флибусты на
+ * телефон), заказывается впрок ([want]): телефон и так выгружает такие книги
+ * сам, сортировщик раскладывает, полка узнаёт её как книгу сервера - и тогда
+ * заказ уходит ([placeWanted]). 03.12.2026 владелец: «разбор должен
+ * запускаться ровно тогда же, когда нажимаю "Справочник"» - до того такая
+ * книга получала справочник телефонным пакетом, а разбора не было вовсе.
  */
 class RazborEngine(
     private val settings: Settings,
@@ -95,8 +102,57 @@ class RazborEngine(
 
     fun of(bookId: String): Razbor? = _states.value[bookId]
 
+    private val _wanted = MutableStateFlow(store.wanted())
+    /** Отложенные заказы: книга -> когда нажали «Справочник», пока её не было на сервере. */
+    val wanted: StateFlow<Map<String, Long>> = _wanted
+
+    /** Чем подтолкнуть выгрузку книг на сервер - ставит приложение (полка). */
+    @Volatile
+    var onWant: (() -> Unit)? = null
+
+    /**
+     * Заказать разбор впрок: книги на сервере ещё нет. Родительский код - сейчас,
+     * пока человек держит телефон; потом заказ уйдёт сам, без вопросов.
+     */
+    suspend fun want(book: Book): Result<Unit> {
+        if (gate != null && !gate.pass()) return Result.failure(IllegalStateException(ru.zf.slushalka.data.ParentGate.LOCKED))
+        _wanted.update { it + (book.id to System.currentTimeMillis()) }
+        store.saveWanted(_wanted.value)
+        onWant?.invoke()
+        return Result.success(Unit)
+    }
+
+    /** Передумали ждать сервер. */
+    fun unwant(book: Book) = drop(book.id)
+
+    private fun drop(id: String) {
+        if (!_wanted.value.containsKey(id)) return
+        _wanted.update { it - id }
+        store.saveWanted(_wanted.value)
+    }
+
+    /**
+     * Отложенные заказы - тем книгам, что уже на сервере: полка узнала их после
+     * выгрузки (ключ книги к этому времени уже серверный - [rekey] перенёс
+     * заказ). Сервер уже считает свежий заказ - второй не кладётся. Заказ,
+     * который ждёт дольше [WANT_MS], забывается: книга так и не доехала.
+     */
+    suspend fun placeWanted(books: List<Book>) {
+        if (_wanted.value.isEmpty()) return
+        val now = System.currentTimeMillis()
+        _wanted.value.filterValues { now - it > WANT_MS }.keys.forEach(::drop)
+        for (b in books) {
+            if (!_wanted.value.containsKey(b.id) || !canOrder(b)) continue
+            if (orderOf(b)?.waiting == true || place(b)) drop(b.id)
+        }
+    }
+
     /** Копия разбора - под ключ сервера; прочитанное в памяти перечитается при открытии. */
     fun rekey(old: String, new: String): Boolean {
+        _wanted.value[old]?.let { at ->
+            _wanted.update { it - old + (new to at) }
+            store.saveWanted(_wanted.value)
+        }
         val moved = store.rekey(old, new)
         if (_states.value.containsKey(old) || _orders.value.containsKey(old)) {
             _states.update { it - old }
@@ -170,13 +226,19 @@ class RazborEngine(
             return Result.success(known)
         }
         if (gate != null && !gate.pass()) return Result.failure(IllegalStateException(ru.zf.slushalka.data.ParentGate.LOCKED))
+        if (!place(book)) return Result.failure(IllegalStateException("Заказ не лёг на сервер - нет связи с облаком?"))
+        drop(book.id)
+        watch(book, text)
+        return Result.success(_orders.value.getValue(book.id))
+    }
+
+    /** Положить файл заказа в папку книги на сервере; false - не легло (нет связи). */
+    private suspend fun place(book: Book): Boolean {
         val p = settings.now()
         val order = Order(QUEUED, p.profile.ifBlank { "без имени" }, p.device, System.currentTimeMillis())
         val ok = withContext(Dispatchers.IO) { dir.writeServer(book, ORDER, order.toJson().toString()) }
-        if (!ok) return Result.failure(IllegalStateException("Заказ не лёг на сервер - нет связи с облаком?"))
-        _orders.update { it + (book.id to order) }
-        watch(book, text)
-        return Result.success(order)
+        if (ok) _orders.update { it + (book.id to order) }
+        return ok
     }
 
     /** Открыли книгу: заказ ещё считается - следить за ним, чтобы готовое появилось само. */
@@ -262,5 +324,8 @@ class RazborEngine(
 
         private const val POLL_MS = 60_000L
         private const val WATCH_MS = 45 * 60_000L
+
+        /** Отложенный заказ ждёт книгу на сервере трое суток, потом забывается. */
+        private const val WANT_MS = 3 * 24 * 3600_000L
     }
 }

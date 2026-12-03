@@ -3,6 +3,7 @@ package ru.zf.slushalka.data
 import android.content.Context
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /**
  * Копии разборов книг на телефоне - файлом на книгу в `razbor/`, как он
@@ -31,6 +32,23 @@ class RazborStore(context: Context) {
         from.delete()
         return true
     }
+
+    /**
+     * Отложенные заказы разбора: книга -> когда нажали «Справочник». Книги ещё
+     * нет на сервере (только что скачана на телефон), заказ уйдёт, как только
+     * сервер её примет ([ru.zf.slushalka.ask.RazborEngine.placeWanted]).
+     */
+    fun wanted(): Map<String, Long> = runCatching {
+        val o = JSONObject(wantFile.readText())
+        o.keys().asSequence().associateWith { o.optLong(it) }
+    }.getOrDefault(emptyMap())
+
+    fun saveWanted(map: Map<String, Long>) {
+        val body = JSONObject().apply { map.forEach { (k, v) -> put(k, v) } }.toString()
+        Store.post { Store.writeAtomic(wantFile, body) }
+    }
+
+    private val wantFile = File(dir, "wanted.json")
 
     private fun file(bookId: String): File {
         val md = MessageDigest.getInstance("SHA-1").digest(bookId.toByteArray())

@@ -74,6 +74,13 @@ import ru.zf.slushalka.data.Settings
  * домашней библиотеки сервер разбирает целиком, и справочник приходит вместе
  * с разбором; книгу только с телефона составляет свой пакет Claude.
  *
+ * «Справочник» и разбор - всегда вместе (03.12.2026, владелец: «разбор должен
+ * запускаться ровно тогда же, когда нажимаю "Справочник"»): книгу, которой
+ * на сервере ещё нет, заказывает впрок - заказ уйдёт, как только телефон её
+ * выгрузит ([ru.zf.slushalka.ask.RazborEngine.want]); у справочника без
+ * разбора сверху кнопка «Добавить разбор». Своим пакетом телефон считает
+ * только без облака.
+ *
  * Статьи героев, мест и слов и хронология показывают только дочитанное
  * (текущая глава ещё не прочитана); тумблер «всё» снимает это руками. У
  * разбора барьера нет (08.10.2026, владелец: «он вообще не помогает»).
@@ -101,6 +108,7 @@ fun GuideSheet(
     val states by app.guide.states.collectAsState()
     val razbors by app.razbor.states.collectAsState()
     val orders by app.razbor.orders.collectAsState()
+    val wanted by app.razbor.wanted.collectAsState()
     val coroutine = rememberCoroutineScope()
 
     var busy by remember { mutableStateOf(false) }
@@ -128,6 +136,8 @@ fun GuideSheet(
     LaunchedEffect(b?.id, t) {
         val bk = b ?: return@LaunchedEffect
         app.guide.sync(bk, t).onFailure { e -> error = e.message }
+        // Разбор, заказанный впрок, - книга уже на сервере? Тогда заказ уходит сейчас.
+        app.razbor.placeWanted(listOf(bk))
         if (t != null) {
             app.razbor.sync(bk, t)
             app.razbor.checkOrder(bk, t)
@@ -266,10 +276,43 @@ fun GuideSheet(
 
         // ---------------------------------------------------- пусто: заказ
         if (!filled) {
-            GuideOrder(app, b, t, st, server, claim, busy, prefs.guideModel, orders[b.id]?.waiting == true,
+            GuideOrder(app, b, t, st, server, prefs.cloudReady, wanted.containsKey(b.id), claim, busy, prefs.guideModel,
+                orders[b.id]?.waiting == true,
                 onBusy = { busy = it }, onError = { error = it }, onClaim = { claim = it })
             error?.let { PaperError(it) }
             return@PaperSheet
+        }
+
+        // Справочник есть, разбора нет (справочник считал телефон) - разбор
+        // одной кнопкой: сервер положит его рядом, а справочник заменит своим, полным.
+        if (r == null && guide != null) {
+            val wait = orders[b.id]?.waiting == true
+            when {
+                wait -> PaperNote("Разбор готовится на сервере - появится здесь сам.", Modifier.padding(bottom = 8.dp))
+                wanted.containsKey(b.id) && !server ->
+                    PaperNote("Разбор закажется сам, как только книга доедет до домашней библиотеки.", Modifier.padding(bottom = 8.dp))
+                server -> {
+                    val usd = remember(t) { app.razbor.estimate(t) }
+                    PaperButton(
+                        if (busy) "Кладу заказ…" else "Добавить разбор · ≈ %.2f $".format(usd),
+                        icon = Glyphs.Lightbulb,
+                        primary = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        busy = true
+                        error = null
+                        coroutine.launch {
+                            app.razbor.order(b, t).onFailure { error = it.message ?: "Не вышло заказать" }
+                            busy = false
+                        }
+                    }
+                    PaperNote(
+                        "О книге, пересказы за 15, 30 и 60 минут, идеи, цитаты, что читать дальше. Сервер, 5–10 минут.",
+                        Modifier.padding(top = 4.dp, bottom = 10.dp),
+                    )
+                }
+            }
         }
 
         // ---------------------------------------------------- вкладки
@@ -455,7 +498,7 @@ fun GuideSheet(
                 modifier = Modifier.weight(1f),
             )
             when {
-                server -> MiniAction(Icons.Default.Refresh, if (r?.isOld == true) "Дополнить" else "Разобрать заново") { ordering = true }
+                server && r != null -> MiniAction(Icons.Default.Refresh, if (r.isOld) "Дополнить" else "Разобрать заново") { ordering = true }
                 guide != null -> MiniAction(Icons.Default.Refresh, "Пересобрать") { app.guide.forget(b) }
             }
         }
@@ -525,8 +568,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.retellTab(
 
 /**
  * Справочника ещё нет - заказать. Книга домашней библиотеки - одной кнопкой
- * на сервер (справочник придёт вместе с разбором), книга только с телефона -
- * своим пакетом Claude. Пакет уже считается - его статус.
+ * на сервер (справочник придёт вместе с разбором). Книга только с телефона -
+ * тоже на сервер, впрок: телефон её выгрузит, и заказ уйдёт сам ([cloud]).
+ * Без облака - своим пакетом Claude; пакет уже считается - его статус.
  */
 @Composable
 private fun ColumnScope.GuideOrder(
@@ -535,6 +579,10 @@ private fun ColumnScope.GuideOrder(
     t: ru.zf.slushalka.text.BookText,
     st: GuideState?,
     server: Boolean,
+    /** Облако настроено: книгу можно отдать серверу, даже если её там ещё нет. */
+    cloud: Boolean,
+    /** Разбор уже заказан впрок - ждёт, когда книга доедет до сервера. */
+    wanted: Boolean,
     claim: ru.zf.slushalka.ask.GuideEngine.Claim?,
     busy: Boolean,
     model: String,
@@ -585,6 +633,64 @@ private fun ColumnScope.GuideOrder(
             return@Column
         }
         val est = remember(t, model) { app.guide.estimate(t, model) }
+        if (cloud && st == null) {
+            // Книги ещё нет на сервере (только что скачана на телефон): заказ -
+            // впрок, сервер всё равно сделает лучше - и справочник, и разбор разом.
+            val usd = remember(t) { app.razbor.estimate(t) }
+            if (wanted) {
+                PaperCard {
+                    Text(
+                        "Заказано. Телефон выгружает книгу в домашнюю библиотеку (по Wi-Fi) - как только сервер её " +
+                            "примет, разбор со справочником закажется сам и через 5–10 минут появится здесь.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    PaperBusy("Жду книгу на сервере")
+                }
+                Spacer(Modifier.height(10.dp))
+                PaperButton(
+                    "Не ждать: только справочник телефоном · ≈ %.2f $".format(est.usd),
+                    icon = Glyphs.AutoAwesome,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    app.razbor.unwant(b)
+                    onBusy(true)
+                    onError(null)
+                    coroutine.launch {
+                        app.guide.start(b, t, force = true).onFailure { e -> onError(e.message ?: "Не вышло заказать") }
+                        onBusy(false)
+                    }
+                }
+                return@Column
+            }
+            Text(
+                "Справочник и разбор составит сервер домашней библиотеки: прочтёт книгу целиком и положит " +
+                    "справочник (главы, герои, места, словарь, хронология) и разбор (о книге, пересказы за 15, 30 " +
+                    "и 60 минут, идеи, цитаты, что читать дальше).",
+                style = bookBody(),
+            )
+            Spacer(Modifier.height(10.dp))
+            PaperNote(
+                "Книги в домашней библиотеке ещё нет: телефон сам выгрузит её туда, и заказ уйдёт, как только " +
+                    "сервер её примет. Обычно это минуты.",
+            )
+            Spacer(Modifier.height(16.dp))
+            PaperButton(
+                if (busy) "Заказываю…" else "Справочник и разбор · ≈ %.2f $".format(usd),
+                icon = Glyphs.Lightbulb,
+                primary = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                onBusy(true)
+                onError(null)
+                coroutine.launch {
+                    app.razbor.want(b).onFailure { onError(it.message ?: "Не вышло заказать") }
+                    onBusy(false)
+                }
+            }
+            return@Column
+        }
         Text(
             "Справочника по этой книге ещё нет. ${Settings.modelLabel(model)} прочтёт её " +
                 "целиком - ${est.pages} стр." + (if (est.parts > 1) " в ${est.parts} частях" else "") +

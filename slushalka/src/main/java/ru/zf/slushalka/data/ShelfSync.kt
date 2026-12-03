@@ -321,6 +321,8 @@ class ShelfSync(private val app: SlushalkaApp) {
 
         // Справочник и разметка, посчитанные на телефоне, - на сервер, если там их нет.
         for (b in adopted.books) shareKit(b, index)
+        // Книга доехала до сервера - разбор, заказанный впрок, уходит туда.
+        app.razbor.placeWanted(adopted.books)
 
         if (shelfMoved) {
             // Перечитывание трогает плеер (переезд открытой книги на свои файлы) - с главного потока.
