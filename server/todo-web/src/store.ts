@@ -457,3 +457,12 @@ export async function saveMyCards(cards: unknown[]) {
   emit();
   await op1({ op: 'user.settings', settings: { my: cards } });
 }
+/** «Мотор» на «Моё» (03.12.2026): журнал отметок «чем завёл дело» — свой верхний ключ users.settings.motor (motor.ts). */
+export function motorRaw(): unknown {
+  return S.me?.settings?.motor;
+}
+export async function saveMotor(log: unknown[]) {
+  if (S.me) S.me.settings = { ...(S.me.settings || {}), motor: log };
+  emit();
+  await op1({ op: 'user.settings', settings: { motor: log } });
+}

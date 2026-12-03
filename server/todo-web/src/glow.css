@@ -598,6 +598,28 @@ button.rt-cb:hover { border-color: var(--ok); color: var(--ok); }
   border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .my-add:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .my-hint { color: var(--fg3); font-size: 13px; margin: 12px 2px; }
+/* «Мотор» (03.12.2026): пять слов наверху и молния у дела в «Сегодня» — чем завёл. */
+.my-motor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 2px 14px; }
+.my-motor-t { display: inline-flex; align-items: center; gap: 4px; color: var(--fg2); font-size: 13px; margin-right: 2px; }
+.my-mt { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 13px; color: var(--fg2);
+  border: 1px solid var(--border); background: var(--raised); }
+.my-mt:hover { color: var(--fg); }
+.my-mt i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--fg3); }
+.my-mt.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.my-mt.on i { color: var(--accent-text); }
+.my-mt-hint { padding: 8px 10px; font-size: 14px; line-height: 19px; }
+.my-mt-hint b { display: block; margin-bottom: 3px; color: var(--accent-text); }
+.row-boost { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 4px; max-width: 42%; height: 26px; padding: 0 7px;
+  border-radius: 13px; color: var(--fg3); font-size: 12px; }
+.row-boost span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-boost:hover { color: var(--fg); }
+.row-boost.on { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.boost-q { padding: 6px 8px 4px; color: var(--fg2); font-size: 13px; }
+.boost-pop .mi { align-items: flex-start; padding: 7px 8px; }
+.boost-pop .mi span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.boost-pop .mi b { font-size: 14px; font-weight: 600; }
+.boost-pop .mi small { color: var(--fg3); font-size: 12px; line-height: 16px; }
+.boost-pop .mi.sel b, .boost-pop .mi.sel svg { color: var(--accent-text); }
 @media (max-width: 750px) {
   .my { padding: 8px 12px 80px; }
   .my-top h1 { font-size: 24px; line-height: 30px; }

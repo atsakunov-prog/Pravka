@@ -4,10 +4,13 @@
 // тут же видно в большом списке и в CRM. Перетащил на «Сегодня» — отметил на сегодня; с «Сегодня» на плашку — снял
 // отметку и положил на плашку; с плашки на плашку — переложил. Боковой панели, нижних вкладок и «+» здесь нет
 // (класс .simple у .app): вся страница — эти плашки, а большой список — «Все дела».
+// «Мотор» (03.12.2026, motor.ts): наверху — пять слов, что заводит дело (интерес, новизна, вызов, срочность, человек),
+// у дела в «Сегодня» — молния «чем завёл»; счётчик у слова — сколько раз оно заводило дела за 30 дней.
 import { useState } from 'react';
 import { cls } from '../lib.ts';
 import { addCard, cardsOf, dropCard, moveLabels, onCard, renameCard, shiftCard, type MyCard } from '../my.ts';
-import { myCardsRaw, S, saveMyCards, saveNowOrder, setTask, toast, useStore } from '../store.ts';
+import { boostsOf, MOTOR, motorCounts, motorOf, toggleBoost } from '../motor.ts';
+import { motorRaw, myCardsRaw, S, saveMotor, saveMyCards, saveNowOrder, setTask, toast, useStore } from '../store.ts';
 import type { Task } from '../types.ts';
 import { labelTasks, nowList } from '../views.ts';
 import { Icon } from './icons.tsx';
@@ -22,6 +25,50 @@ export const myCards = (): MyCard[] => cardsOf(myCardsRaw());
 function saveCards(next: MyCard[], said?: string) {
   const was = myCards();
   saveMyCards(next).then(() => { if (said) toast(said, () => saveMyCards(was).catch(() => {})); }, () => {});
+}
+
+const motorLog = () => motorOf(motorRaw());
+
+/** Наверху «Моё»: пять слов «Мотора»; число — сколько раз слово заводило дела за 30 дней; касание — как им заводить. */
+function MotorStrip() {
+  const n = motorCounts(motorLog(), S.today);
+  return (
+    <div className="my-motor">
+      <span className="my-motor-t"><Icon name="bolt" size={14} />Мотор</span>
+      {MOTOR.map((m) => (
+        <button key={m.key} className={cls('my-mt', n[m.key] > 0 && 'on')} title={m.hint}
+          onClick={(e) => openPop(e.currentTarget, () => <div className="my-mt-hint"><b>{m.key}</b>{m.hint}</div>)}>
+          {m.key}{n[m.key] ? <i>{n[m.key]}</i> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** У дела в «Сегодня»: чем завёл. Пусто — бледная молния, выбрано — первое слово акцентом (и «+N» — остальные: на телефоне
+ *  два слова съедали название); касание — выбор, повторное — снять. */
+function BoostBtn({ t }: { t: Task }) {
+  const on = boostsOf(motorLog(), t.id);
+  const pick = (k: string) => saveMotor(toggleBoost(motorLog(), t.id, k, S.today)).catch(() => {});
+  return (
+    <button className={cls('row-boost', on.length > 0 && 'on')} title={on.length ? 'Завёл: ' + on.join(', ') : 'Чем завёл это дело'} aria-label="Мотор: чем завёл это дело"
+      onClick={(e) => {
+        e.stopPropagation();
+        openPop(e.currentTarget, (close) => (
+          <div className="boost-pop">
+            <div className="boost-q">Чем заведёшь?</div>
+            {MOTOR.map((m) => (
+              <button key={m.key} className={cls('mi', on.includes(m.key) && 'sel')} onClick={() => { close(); pick(m.key); }}>
+                <Icon name={on.includes(m.key) ? 'check' : 'bolt'} size={18} />
+                <span><b>{m.key}</b><small>{m.hint}</small></span>
+              </button>
+            ))}
+          </div>
+        ));
+      }}>
+      <Icon name="bolt" size={14} />{on.length ? <span>{on[0]}{on.length > 1 ? ' +' + (on.length - 1) : ''}</span> : null}
+    </button>
+  );
 }
 
 function toToday(t: Task) {
@@ -40,9 +87,10 @@ function toCard(t: Task, c: MyCard, cards: MyCard[]) {
 
 /** Плашка: заголовок, дела, «Добавить». Брошенное дело принимает целиком — и на пустое место, не только на строку
  *  (строка своё бросание обрабатывает сама и гасит dragId, поэтому дважды не сработает). */
-function Card({ title, hot, tasks, add, onTask, rowDrop, onRemove, removeTitle, menu, empty }: {
+function Card({ title, hot, tasks, add, onTask, rowDrop, onRemove, removeTitle, menu, empty, aside }: {
   title: React.ReactNode; hot?: boolean; tasks: Task[]; add: QuickDefaults; onTask: (t: Task) => void;
   rowDrop: (d: Task, target: Task, m: Mark) => void; onRemove: (t: Task) => void; removeTitle: string; menu?: React.ReactNode; empty: string;
+  aside?: (t: Task) => React.ReactNode;
 }) {
   const [over, setOver] = useState(false);
   return (
@@ -63,7 +111,7 @@ function Card({ title, hot, tasks, add, onTask, rowDrop, onRemove, removeTitle, 
         {tasks.length ? <span className="my-n">{tasks.length}</span> : null}
         {menu}
       </div>
-      <TaskList tasks={tasks} nest={false} rowOpts={{ showProject: true, bare: true, onRemove, removeTitle }} add={add} addLabel="Добавить"
+      <TaskList tasks={tasks} nest={false} rowOpts={{ showProject: true, bare: true, onRemove, removeTitle, aside }} add={add} addLabel="Добавить"
         drop={{ nest: false, onDrop: rowDrop }} empty={<div className="my-empty">{empty}</div>} />
     </section>
   );
@@ -119,7 +167,8 @@ export function MyView() {
         <span className="my-day">{day}</span>
         <a className="my-all" href="#/now">Все дела<Icon name="chevR" size={16} /></a>
       </div>
-      <Card title="Сегодня" hot tasks={today} add={{ focus_on: S.today }} onTask={toToday} rowDrop={todayDrop}
+      <MotorStrip />
+      <Card title="Сегодня" hot tasks={today} aside={(t) => <BoostBtn t={t} />} add={{ focus_on: S.today }} onTask={toToday} rowDrop={todayDrop}
         onRemove={(t) => setTask(t, { focus_on: null }, 'Убрано из «Сегодня»').catch(() => {})} removeTitle="Убрать из «Сегодня»"
         empty="Перетащи сюда с плашек то, что сделаешь сегодня (на телефоне — подержи строку пальцем)." />
       {cards.map((c) => {

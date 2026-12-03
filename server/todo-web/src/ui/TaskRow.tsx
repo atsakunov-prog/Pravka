@@ -45,6 +45,8 @@ export interface RowOpts {
   /** «Моё»: строка без шума — название, срок и проект (Саша 02.12: «давай уберём шум»); люди, «написать», метки,
    *  дерево, комментарии и заметка — в окне дела по тапу. */
   bare?: boolean;
+  /** «Моё»: своя кнопка справа в строке открытого дела, перед крестиком (на «Сегодня» — «Мотор»: чем завёл дело). */
+  aside?: (t: Task) => React.ReactNode;
 }
 
 export function Checkbox({ t, onDone }: { t: Task; onDone?: () => void }) {
@@ -222,6 +224,7 @@ export function TaskRow({ t, opts = {} }: { t: Task; opts?: RowOpts }) {
           <button className="place-btn" onClick={(e) => { e.stopPropagation(); pickPlace(e.currentTarget, t); }}><Icon name="tree" size={13} />Разложить</button>
         ) : null}
       </div>
+      {opts.aside && t.status === 'open' ? opts.aside(t) : null}
       {opts.onRemove && t.status === 'open' ? (
         <button className="icon-btn sm row-rm" title={opts.removeTitle || 'Убрать'} aria-label={opts.removeTitle || 'Убрать'}
           onClick={(e) => { e.stopPropagation(); opts.onRemove!(t); }}><Icon name="x" size={16} /></button>
