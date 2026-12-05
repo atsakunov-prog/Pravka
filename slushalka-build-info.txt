@@ -1,0 +1,6 @@
+slushalka=1.1.950
+apk=slushalka.apk
+versionCode=950
+commit=33ad333411a6df9b28e591977d169048f0b08722
+branch=slushalka
+builtAt=2026-12-05T15:50Z
