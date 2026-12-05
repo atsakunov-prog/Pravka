@@ -40,6 +40,12 @@ data class Session(
     /** Где были в начале и в конце: миллисекунды записи или знак текста. */
     val fromPos: Long = 0,
     val toPos: Long = 0,
+    /**
+     * Читал детям (05.12.2026): книга отмечена «Читаю детям». Такие подходы -
+     * отдельная статистика со своим темпом и своими наградами, в свою они не
+     * идут: вслух читают втрое медленнее, и темп смешался бы.
+     */
+    val kids: Boolean = false,
 ) {
     val spanMs: Long get() = (endAt - startAt).coerceAtLeast(0)
 
@@ -48,6 +54,7 @@ data class Session(
         .put("s", startAt).put("e", endAt).put("a", activeMs)
         .put("c", coveredMs).put("k", chars)
         .put("p0", fromPos).put("p1", toPos)
+        .apply { if (kids) put("d", 1) }
 
     companion object {
         fun fromJson(o: JSONObject) = Session(
@@ -60,6 +67,7 @@ data class Session(
             chars = o.optLong("k"),
             fromPos = o.optLong("p0"),
             toPos = o.optLong("p1"),
+            kids = o.optInt("d") == 1,
         )
     }
 }
@@ -109,6 +117,19 @@ class Journal(context: Context) {
     private var lastEventAt = 0L
     private var lastPersistAt = 0L
     private var dirty = false
+
+    /**
+     * Детская ли книга - спрашивается у мест (отметка «Читаю детям» живёт там).
+     * Ставит `AppState`; пока не поставил - всё своё.
+     */
+    @Volatile var kidsOf: (String) -> Boolean = { false }
+
+    /**
+     * Растёт с каждым событием, а не только с закрытым подходом: награды за
+     * дочитанную главу должны приходить, пока подход ещё идёт.
+     */
+    @Volatile var touchRev = 0L
+        private set
 
     private val _rev = MutableStateFlow(0)
     /** Растёт с каждым закрытым подходом - экран статистики пересчитывается. */
@@ -169,13 +190,15 @@ class Journal(context: Context) {
     }
 
     private fun touch(bookId: String, mode: Mode, pos: Long, now: Long) {
+        touchRev++
+        val kids = runCatching { kidsOf(bookId) }.getOrDefault(false)
         var s = open
-        if (s != null && (s.bookId != bookId || s.mode != mode || now - lastEventAt > SITTING_GAP_MS)) {
+        if (s != null && (s.bookId != bookId || s.mode != mode || s.kids != kids || now - lastEventAt > SITTING_GAP_MS)) {
             close(s)
             s = null
         }
         if (s == null) {
-            open = Session(bookId, mode, startAt = now, endAt = now, fromPos = pos, toPos = pos)
+            open = Session(bookId, mode, startAt = now, endAt = now, fromPos = pos, toPos = pos, kids = kids)
             engaged = true
             lastEventAt = now
             dirty = true
@@ -281,6 +304,38 @@ class Journal(context: Context) {
         persistMaybe(System.currentTimeMillis(), force = true)
         return true
     }
+
+    /**
+     * Прошлые подходы книги - в детские или обратно: книгу отметили «Читаю
+     * детям» и попросили перенести то, что уже прочитано. Переписываются
+     * только свои подходы: журналы других устройств - их хозяйство.
+     */
+    @Synchronized
+    fun retag(bookId: String, kids: Boolean): Boolean {
+        var any = false
+        for (i in closed.indices) {
+            if (closed[i].bookId == bookId && closed[i].kids != kids) {
+                closed[i] = closed[i].copy(kids = kids)
+                any = true
+            }
+        }
+        open?.takeIf { it.bookId == bookId && it.kids != kids }?.let {
+            open = it.copy(kids = kids)
+            any = true
+        }
+        if (!any) return false
+        ownRev++
+        touchRev++
+        dirty = true
+        _rev.value = _rev.value + 1
+        persistMaybe(System.currentTimeMillis(), force = true)
+        return true
+    }
+
+    /** Сколько времени у книги в своём журнале - для вопроса «перенести?». */
+    @Synchronized
+    fun activeOf(bookId: String, kids: Boolean): Long =
+        all().filter { it.bookId == bookId && it.kids == kids }.sumOf { it.activeMs }
 
     // ---------------------------------------------------------------- запись
 

@@ -685,17 +685,42 @@ fun ReaderScreen(
     // номер.
     // Во весь экран строки системы нет: время и заряд стоят на странице.
     val time = if (stored.readerFullscreen) listOfNotNull(clock, battery?.let { "$it%" }).joinToString("  ") else ""
+    // Сколько текста на обычной странице: медиана последних страниц. По одной
+    // нынешней нельзя - страница с картинкой или концом главы почти пустая, и
+    // «до конца главы» выходило в тысячу страниц (видно на эмуляторе).
+    val pageSizes = remember(bk.id) { ArrayDeque<Int>() }
+    var typicalPage by remember(bk.id) { mutableIntStateOf(0) }
+    // Начала всех страниц книги, когда она разбита целиком (`WholeBook`).
+    var pageStarts by remember(bk.id) { mutableStateOf<IntArray?>(null) }
+    // «Читаю детям» (05.12.2026): темп и прикидки - по детскому журналу.
+    val posRev by app.state.positionsRev.collectAsState()
+    val kidsBook = remember(posRev, bk.id) { app.state.stateOf(bk.id).kids }
+    // Темп чтения - из журнала подходов своего вида: «глава 6 мин».
+    val journalRev by app.journal.rev.collectAsState()
+    val readCpm by androidx.compose.runtime.produceState<Double?>(null, bk.id, kidsBook, journalRev) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                ru.zf.slushalka.stats.Stats.report(app.journal.everywhere().filter { it.kids == kidsBook }).readCpm
+            }.getOrNull()
+        }
+    }
     val marksAt: (Int, PageNo?) -> PageMarks = { at, no ->
         val share = (at.toFloat() / t.length.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val page = no?.page ?: t.pageOf(at)
-        val total = no?.total ?: t.pages
+        // Без разбивки (лента, первые секунды книги) - по обычной странице
+        // этого экрана, а не по машинописной: иначе номер менялся раз в два-три
+        // листания (05.12.2026).
+        val step = typicalPage.takeIf { it >= 300 }
+        val page = no?.page ?: step?.let { at / it + 1 } ?: t.pageOf(at)
+        val total = no?.total ?: step?.let { maxOf(t.length / it + 1, page) } ?: t.pages
+        val left = leftLine(t, at, pageStarts, readCpm, kidsBook)
         when (prefs.readerFooter) {
             Settings.FOOTER_NONE -> PageMarks()
-            Settings.FOOTER_PAGE -> PageMarks(corner = "$page / $total", clock = time)
-            Settings.FOOTER_PERCENT -> PageMarks(corner = "${(share * 100).roundToInt()}%", clock = time)
+            Settings.FOOTER_PAGE -> PageMarks(corner = "$page / $total", clock = time, left = left)
+            Settings.FOOTER_PERCENT -> PageMarks(corner = "${(share * 100).roundToInt()}%", clock = time, left = left)
             Settings.FOOTER_BOTH -> PageMarks(
                 corner = "$page / $total · ${(share * 100).roundToInt()}%",
                 clock = time,
+                left = left,
             )
             // Как в типографской книге: автор и название на верхнем поле
             // слева, глава справа (по ней открывается содержание), номер со
@@ -707,6 +732,7 @@ fun ReaderScreen(
                 chapter = t.chapterAt(at)?.title.orEmpty(),
                 number = "$page / $total",
                 clock = time,
+                left = left,
             )
         }
     }
@@ -948,23 +974,12 @@ fun ReaderScreen(
             landedAt = null
         }
     }
-    // Сколько текста на обычной странице: медиана последних страниц. По одной
-    // нынешней нельзя - страница с картинкой или концом главы почти пустая, и
-    // «до конца главы» выходило в тысячу страниц (видно на эмуляторе).
-    val pageSizes = remember(bk.id) { ArrayDeque<Int>() }
-    var typicalPage by remember(bk.id) { mutableIntStateOf(0) }
     LaunchedEffect(offset, shownEnd) {
         val size = (shownEnd - offset) / (if (spread) 2 else 1)
         if (size < 300) return@LaunchedEffect
         pageSizes.addLast(size)
         while (pageSizes.size > 12) pageSizes.removeFirst()
         typicalPage = pageSizes.sorted()[pageSizes.size / 2]
-    }
-    // Темп чтения - из журнала подходов: «до конца главы ≈12 мин».
-    val readCpm by androidx.compose.runtime.produceState<Double?>(null, bk.id) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching { ru.zf.slushalka.stats.Stats.report(app.journal.everywhere()).readCpm }.getOrNull()
-        }
     }
 
     // Плашки узнают о режиме e-ink отсюда: без теней, анимаций и полутонов.
@@ -1004,6 +1019,10 @@ fun ReaderScreen(
                     instant = eink,
                     taps = prefs.readerTaps,
                     onCorner = ::toggleBookmark,
+                    onWhole = { starts ->
+                        pageStarts = starts
+                        if (starts != null) ru.zf.slushalka.data.PageCounts.put(bk.id, starts.size, t.length)
+                    },
                 )
             } else {
                 ScrollBody(
@@ -1282,7 +1301,7 @@ fun ReaderScreen(
                             }
                             // Сколько осталось - как в любой читалке: страниц до конца
                             // главы по нынешней странице, минут - по своему темпу.
-                            val left = chapterLeft(t, offset, shownEnd, typicalPage, readCpm)
+                            val left = chapterLeft(t, offset, shownEnd, typicalPage, readCpm, pageStarts)
                             if (left.isNotEmpty()) {
                                 Text(
                                     left,
@@ -1753,11 +1772,87 @@ private const val EINK_FLASH_WHITE_MS = 90L
  * странице ([perPage], медиана последних), минуты по темпу из журнала (нет
  * темпа - без минут). Пусто - ещё не знаем, сколько текста на странице.
  */
-internal fun chapterLeft(t: BookText, offset: Int, shownEnd: Int, perPage: Int, cpm: Double?): String {
+/** Страниц от знака [from] до знака [to] (не включая его) по началам страниц книги. */
+internal fun pagesBetween(starts: IntArray, from: Int, to: Int): Int {
+    if (starts.isEmpty() || to <= from) return 0
+    fun idx(at: Int): Int {
+        var lo = 0
+        var hi = starts.size - 1
+        var found = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (starts[mid] <= at) { found = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        return found
+    }
+    return idx(to - 1) - idx(from) + 1
+}
+
+/** Коротко для колонтитула: «6 мин», «1 ч 20 мин», «12 ч». */
+private fun shortSpan(min: Double, coarse: Boolean = false): String {
+    val m = kotlin.math.round(min).toLong()
+    return when {
+        m < 1 -> "<1 мин"
+        m < 60 -> "$m мин"
+        // Короткий вид - целые часы: «книга 7 ч» вместо «7 ч 2 мин».
+        coarse -> "${kotlin.math.round(m / 60.0).toLong()} ч"
+        m < 600 -> if (m % 60 == 0L) "${m / 60} ч" else "${m / 60} ч ${m % 60} мин"
+        else -> "${m / 60} ч"
+    }
+}
+
+/**
+ * Строка колонтитула «глава 6 мин · книга 4 ч 10 мин» (05.12.2026): от начала
+ * страницы [at] до конца главы и книги по своему темпу ([cpm], у детской
+ * книги - детскому). Темпа ещё нет - страницами, если книга разбита целиком;
+ * нет и разбивки - пусто. У детской книги впереди «детям»: видно, в какую
+ * статистику идёт чтение.
+ */
+internal fun leftLine(t: BookText, at: Int, starts: IntArray?, cpm: Double?, kids: Boolean): List<String> {
+    if (t.length == 0 || at >= t.length) return emptyList()
+    val nextChapter = t.chapters.firstOrNull { it.start > at }?.start
+    val chapterEnd = nextChapter ?: t.length
+    val hasChapters = t.chapters.size > 1 && nextChapter != null
+    // Каждая часть - полным видом и коротким: на узком телефоне «книга 486 с…»
+    // обрезалось (проверено на эмуляторе 05.12.2026), колонтитул берёт
+    // самый полный вариант, который влезает.
+    val chapter: Pair<String, String>?
+    val book: Pair<String, String>
+    val speed = cpm?.takeIf { it > 50 }
+    if (speed != null) {
+        val ch = (chapterEnd - at) / speed
+        val bk = (t.length - at) / speed
+        chapter = if (hasChapters) ("глава " + shortSpan(ch)) to ("гл. " + shortSpan(ch, coarse = true)) else null
+        book = ("книга " + shortSpan(bk)) to ("кн. " + shortSpan(bk, coarse = true))
+    } else if (starts != null) {
+        // Страниц после этой - как «до конца главы» в нижней плашке.
+        chapter = if (hasChapters) {
+            val n = pagesBetween(starts, at, chapterEnd) - 1
+            if (n <= 0) "последняя стр. главы" to "конец главы" else "глава $n стр." to "гл. $n"
+        } else null
+        val m = pagesBetween(starts, at, t.length) - 1
+        book = if (m <= 0) "последняя страница" to "конец" else "книга $m стр." to "кн. $m стр."
+    } else {
+        return if (kids) listOf("детям") else emptyList()
+    }
+    val full = listOfNotNull(chapter?.first, book.first).joinToString(" · ")
+    val short = listOfNotNull(chapter?.second, book.second).joinToString(" · ")
+    return buildList {
+        if (kids) add("детям · $full")
+        // «Детям» - только при полном виде: иначе метка мигала бы от
+        // страницы к странице, когда одна строка короче другой.
+        add(full)
+        add(short)
+        chapter?.let { add(it.second) }
+    }
+}
+
+internal fun chapterLeft(t: BookText, offset: Int, shownEnd: Int, perPage: Int, cpm: Double?, starts: IntArray? = null): String {
     if (shownEnd <= offset || t.length == 0 || perPage <= 0) return ""
     val next = t.chapters.firstOrNull { it.start > offset }?.start ?: t.length
     val inChapter = (next - shownEnd).coerceAtLeast(0)
-    val pages = (inChapter + perPage - 1) / perPage
+    // Книга целиком разбита - страницы точные, иначе по обычной странице.
+    val pages = starts?.let { pagesBetween(it, shownEnd, next) } ?: ((inChapter + perPage - 1) / perPage)
     val parts = mutableListOf<String>()
     parts += if (pages == 0) "последняя страница главы" else "до конца главы $pages стр."
     if (cpm != null && cpm > 50) {

@@ -1703,7 +1703,7 @@ internal fun placesOf(app: SlushalkaApp, book: Book): List<PlaceLine> {
                 ", ${formatAgo(st.listenAt)}"
         } else null,
         if (st.readChar >= 0 && st.readAt > 0) {
-            "Читал стр. ${st.readChar / Settings.PAGE_CHARS + 1}" +
+            "Читал стр. ${ru.zf.slushalka.data.PageCounts.pageOf(book.id, st.readChar, st.textChars).first}" +
                 (if (st.textChars > 0) " (${(st.readChar * 100L / st.textChars).toInt()}%)" else "") +
                 ", ${formatAgo(st.readAt)}"
         } else null,

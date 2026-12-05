@@ -277,6 +277,7 @@ class AppState(private val app: SlushalkaApp) {
             }
         }
         app.shelf.watchNetwork()
+        watchAwards()
     }
 
     /**
@@ -834,6 +835,7 @@ class AppState(private val app: SlushalkaApp) {
         app.positions.setFinished(bookId, on)
         bump()
         schedulePush(bookId)
+        checkAwardsSoon()
     }
 
     /** «Отложить» (true) и «Вернуть в читаю» (false). */
@@ -841,6 +843,111 @@ class AppState(private val app: SlushalkaApp) {
         app.positions.setShelved(bookId, on)
         bump()
         schedulePush(bookId)
+    }
+
+    /**
+     * «Читаю детям» (05.12.2026) - и снять: дальше всё чтение книги идёт в
+     * детскую статистику. [retag] - перенести туда и то, что уже прочитано
+     * (свои подходы этого устройства).
+     */
+    fun setKids(bookId: String, on: Boolean, retag: Boolean = false) {
+        app.positions.setKids(bookId, on)
+        if (retag) app.journal.retag(bookId, on)
+        bump()
+        schedulePush(bookId)
+        checkAwardsSoon()
+    }
+
+    // ------------------------------------------------------------- награды
+
+    /** Награды человека: свои и детские, и дочитанные книги, из которых они считаны. */
+    data class AwardsNow(
+        val own: List<ru.zf.slushalka.stats.Awards.Award>,
+        val kids: List<ru.zf.slushalka.stats.Awards.Award>,
+        val finished: List<ru.zf.slushalka.stats.Awards.Finished>,
+    )
+
+    private val _awards = MutableStateFlow<AwardsNow?>(null)
+    val awards: StateFlow<AwardsNow?> = _awards
+
+    /** Новые ступени к поздравлению - плашкой сверху, по одной. */
+    private val _awardQueue = MutableStateFlow<List<ru.zf.slushalka.stats.Awards.Award>>(emptyList())
+    val awardQueue: StateFlow<List<ru.zf.slushalka.stats.Awards.Award>> = _awardQueue
+
+    private val awardPoke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Пересчитать награды сейчас, а не на следующем круге: дочитал, отметил «прочитано». */
+    fun checkAwardsSoon() {
+        awardPoke.trySend(Unit)
+    }
+
+    /**
+     * Дочитанные книги: на 90% (звуком или глазами) или отмечены рукой
+     * (05.12.2026, владелец). Когда - конец последнего подхода к книге, а
+     * если журнал её не видел - время места.
+     */
+    fun finishedBooks(sessions: List<ru.zf.slushalka.stats.Session>): List<ru.zf.slushalka.stats.Awards.Finished> {
+        val lastAt = HashMap<String, Long>()
+        sessions.forEach { s -> if (s.endAt > (lastAt[s.bookId] ?: 0L)) lastAt[s.bookId] = s.endAt }
+        val out = LinkedHashMap<String, ru.zf.slushalka.stats.Awards.Finished>()
+        app.positions.all().forEach { (id, st) ->
+            val book = bookById(id)
+            val audio = if (book != null && book.hasAudio && book.totalMs > 0) st.absMs.toDouble() / book.totalMs else 0.0
+            val share = maxOf(audio, st.readShare.toDouble())
+            if (!st.finished && share < ru.zf.slushalka.stats.Awards.FINISHED_SHARE) return@forEach
+            // Копии одной книги под разными ключами - одна книга.
+            val key = canonicalOf(id)
+            if (key in out) return@forEach
+            out[key] = ru.zf.slushalka.stats.Awards.Finished(
+                bookId = key,
+                at = lastAt[id] ?: lastAt[key] ?: st.updatedAt,
+                chars = st.textChars.toLong(),
+                audioMs = book?.totalMs ?: 0L,
+                kids = st.kids,
+            )
+        }
+        return out.values.toList()
+    }
+
+    /**
+     * Награды пересчитываются из журнала, когда он сдвинулся: раз в полминуты
+     * проверка (дёшево - число событий журнала и мест) и сразу по просьбе.
+     * Полка должна успеть подняться: без длины записи дослушанная книга
+     * выглядела бы недослушанной.
+     */
+    private fun watchAwards() {
+        app.scope.launch {
+            _booksLoaded.first { it }
+            var last = Long.MIN_VALUE
+            while (true) {
+                val mark = app.journal.touchRev * 1_000_003L + app.journal.rev.value * 997L + _positionsRev.value
+                if (mark != last) {
+                    last = mark
+                    runCatching { recomputeAwards() }
+                }
+                kotlinx.coroutines.withTimeoutOrNull(30_000L) { awardPoke.receive() }
+            }
+        }
+    }
+
+    private suspend fun recomputeAwards() = withContext(Dispatchers.Default) {
+        val all = app.journal.everywhere()
+        val finished = finishedBooks(all)
+        val own = ru.zf.slushalka.stats.Awards.compute(all.filter { !it.kids }, finished.filter { !it.kids }, kids = false)
+        val kids = ru.zf.slushalka.stats.Awards.compute(all.filter { it.kids }, finished.filter { it.kids }, kids = true)
+        _awards.value = AwardsNow(own, kids, finished)
+        val who = app.settings.flow.value.profile
+        val fresh = app.awardsSeen.fresh(who, own + kids)
+        if (fresh.isNotEmpty()) {
+            val queued = _awardQueue.value
+            _awardQueue.value = queued.filterNot { q -> fresh.any { it.family.id == q.family.id } } + fresh
+        }
+    }
+
+    /** Плашку закрыли («Ура» или «Закрыть») - эту ступень больше не показывать. */
+    fun awardShown(award: ru.zf.slushalka.stats.Awards.Award) {
+        app.awardsSeen.markSeen(app.settings.flow.value.profile, award)
+        _awardQueue.value = _awardQueue.value.filterNot { it.family.id == award.family.id }
     }
 
     /** Попросить читалку начать озвучку с места чтения, как только текст книги поднимется. */

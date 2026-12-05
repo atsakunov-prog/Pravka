@@ -103,7 +103,7 @@ class ContinueWidget : AppWidgetProvider() {
                         val left = (book.totalMs - st.absMs).coerceAtLeast(0)
                         "${(share * 100).toInt()}% · осталось ${formatLeft(left, st.speed.takeIf { it > 0 } ?: 1f)}"
                     }
-                    st.readChar > 0 -> "стр. ${st.readChar / Settings.PAGE_CHARS + 1}" +
+                    st.readChar > 0 -> "стр. ${ru.zf.slushalka.data.PageCounts.pageOf(book.id, st.readChar, st.textChars).first}" +
                         if (share > 0f) " · ${(share * 100).toInt()}%" else ""
                     else -> book.author
                 },

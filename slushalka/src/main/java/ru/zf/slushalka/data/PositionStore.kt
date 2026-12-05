@@ -48,6 +48,14 @@ data class BookState(
      * сама вернулась в «Читаю сейчас», снимать отметку не нужно.
      */
     val shelvedAt: Long = 0,
+    /**
+     * «Читаю детям» (05.12.2026, владелец: «если я читаю детям, это идёт в
+     * отдельную статистику»): всё чтение и слушание этой книги - в детский
+     * журнал, его темп - в прикидки этой книги. [kidsAt] - когда отметку
+     * ставили или снимали: по нему она едет между устройствами.
+     */
+    val kids: Boolean = false,
+    val kidsAt: Long = 0,
 ) {
     /** Отложена рукой и с тех пор не тронута. */
     val shelved: Boolean get() = shelvedAt > 0 && shelvedAt >= maxOf(listenAt, readAt)
@@ -71,6 +79,8 @@ data class BookState(
         .put("listenAt", listenAt)
         .put("readAt", readAt)
         .put("shelved", shelvedAt)
+        .put("kids", kids)
+        .put("kidsAt", kidsAt)
         .put("history", JSONArray().apply {
             history.forEach { put(JSONObject().put("abs", it.absMs).put("at", it.at)) }
         })
@@ -95,6 +105,8 @@ data class BookState(
                 listenAt = o.optLong("listenAt", o.optLong("at")),
                 readAt = o.optLong("readAt", if (o.optInt("read", -1) >= 0) o.optLong("at") else 0L),
                 shelvedAt = o.optLong("shelved"),
+                kids = o.optBoolean("kids"),
+                kidsAt = o.optLong("kidsAt"),
                 history = (0 until h.length()).map {
                     val m = h.getJSONObject(it)
                     Mark(m.optLong("abs"), m.optLong("at"))
@@ -122,7 +134,8 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
     val read = remote.readChar >= 0 && remote.readAt > local.readAt
     val finishedNews = remote.updatedAt > local.updatedAt && remote.finished != local.finished
     val shelvedNews = remote.shelvedAt > local.shelvedAt
-    if (!listen && !read && !finishedNews && !shelvedNews) return local to Merged(false, false, local)
+    val kidsNews = remote.kidsAt > local.kidsAt
+    if (!listen && !read && !finishedNews && !shelvedNews && !kidsNews) return local to Merged(false, false, local)
     var s = local
     if (listen) {
         s = s.copy(fileIndex = remote.fileIndex, posMs = remote.posMs, absMs = remote.absMs, listenAt = remote.listenAt)
@@ -136,6 +149,7 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
     }
     if (remote.updatedAt > local.updatedAt) s = s.copy(finished = remote.finished)
     if (shelvedNews) s = s.copy(shelvedAt = remote.shelvedAt)
+    if (kidsNews) s = s.copy(kids = remote.kids, kidsAt = remote.kidsAt)
     s = s.copy(updatedAt = maxOf(local.updatedAt, remote.updatedAt, s.listenAt, s.readAt))
     return s to Merged(listen, read, local)
 }
@@ -164,6 +178,8 @@ fun mergeCopies(into: BookState, from: BookState, fromAnchors: Boolean): BookSta
         history = (into.history + from.history).sortedBy { it.at }.distinct().takeLast(40),
         finished = newer.finished,
         shelvedAt = maxOf(into.shelvedAt, from.shelvedAt),
+        kids = if (from.kidsAt > into.kidsAt) from.kids else into.kids,
+        kidsAt = maxOf(into.kidsAt, from.kidsAt),
         updatedAt = maxOf(into.updatedAt, from.updatedAt, s.updatedAt),
     )
     return s
@@ -229,6 +245,10 @@ class PositionStore(context: Context) {
             readAt = prev?.readAt ?: state.readAt,
             updatedAt = maxOf(listenAt, prev?.readAt ?: state.readAt, if (listened) now else prev?.updatedAt ?: 0L),
             history = history,
+            // Плеер пишет свой снимок места - отметку «детям» он не ставит и
+            // стирать её не должен.
+            kids = prev?.kids ?: state.kids,
+            kidsAt = prev?.kidsAt ?: state.kidsAt,
         )
         if (listened) lastBookId = state.bookId
         persist()
@@ -317,6 +337,16 @@ class PositionStore(context: Context) {
         val s = states[bookId] ?: BookState(bookId)
         if (s.finished == on) return
         states[bookId] = s.copy(finished = on, updatedAt = System.currentTimeMillis())
+        persist()
+    }
+
+    /** «Читаю детям» - и снять. Время новое: отметка едет на другие устройства. */
+    @Synchronized
+    fun setKids(bookId: String, on: Boolean) {
+        val s = states[bookId] ?: BookState(bookId)
+        if (s.kids == on) return
+        val now = System.currentTimeMillis()
+        states[bookId] = s.copy(kids = on, kidsAt = now, updatedAt = now)
         persist()
     }
 

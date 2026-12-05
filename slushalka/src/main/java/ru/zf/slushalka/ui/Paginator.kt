@@ -77,6 +77,11 @@ object Paginator {
          * заголовком съезжает с сетки, и низ полос на развороте расходится.
          */
         lineHeightPx: Int = 0,
+        /**
+         * Зовётся перед каждым абзацем: книга целиком (`WholeBook`) считается
+         * в фоне, и сменившийся кегль должен её прервать, а не ждать конца.
+         */
+        checkpoint: (() -> Unit)? = null,
     ): List<Page> {
         if (widthPx <= 0 || heightPx <= 0) return emptyList()
         val pages = ArrayList<Page>()
@@ -97,6 +102,7 @@ object Paginator {
         }
 
         for (i in range) {
+            checkpoint?.invoke()
             val block = blocks.getOrNull(i) ?: continue
             if (block.picture != null) {
                 // Картинке - своя страница: так она видна целиком, и не надо

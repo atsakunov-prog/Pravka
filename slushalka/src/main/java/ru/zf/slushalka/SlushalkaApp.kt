@@ -45,6 +45,8 @@ class SlushalkaApp : Application() {
     lateinit var askLog: AskLog; private set
     lateinit var notes: Notes; private set
     lateinit var journal: Journal; private set
+    /** Какие ступени наград уже показаны плашкой (stats/AwardStore.kt). */
+    lateinit var awardsSeen: ru.zf.slushalka.stats.AwardStore; private set
     lateinit var sync: PositionSync; private set
     lateinit var cloud: ru.zf.slushalka.data.Cloud; private set
     lateinit var cloudBooks: ru.zf.slushalka.data.CloudBooks; private set
@@ -95,6 +97,10 @@ class SlushalkaApp : Application() {
         askLog = AskLog(this)
         notes = Notes(this)
         journal = Journal(this)
+        ru.zf.slushalka.data.PageCounts.init(this)
+        awardsSeen = ru.zf.slushalka.stats.AwardStore(this)
+        // Детская ли книга - отметка в местах: журнал спрашивает её на каждом событии.
+        journal.kidsOf = { id -> positions.get(id).kids }
         sync = PositionSync(this)
         server = ru.zf.slushalka.data.ServerLibrary(this, settings, cloud, scope)
         // Разметка и справочник - в папке книги, а у книги со звуком на сервере ещё и там.

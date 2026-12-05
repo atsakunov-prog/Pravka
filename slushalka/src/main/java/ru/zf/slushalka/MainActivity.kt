@@ -503,6 +503,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Новая награда за чтение (05.12.2026): плашка сверху поверх любого
+            // экрана, «Ура» или «Закрыть».
+            ru.zf.slushalka.ui.AwardBanner(app, Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+
             // Звук с сервера упёрся в мобильную сеть при «спрашивать»: вопрос
             // поверх любого экрана - пуск мог быть и из шторки, и с гарнитуры.
             val askMobile by app.streaming.askMobile.collectAsState()
@@ -543,7 +547,7 @@ class MainActivity : ComponentActivity() {
         }
         val where = buildList {
             if (m.listen) add("звук ${ru.zf.slushalka.ui.formatClock(m.now.absMs)}")
-            if (m.read && m.now.readChar >= 0) add("стр. ${m.now.readChar / ru.zf.slushalka.data.Settings.PAGE_CHARS + 1}")
+            if (m.read && m.now.readChar >= 0) add("стр. ${ru.zf.slushalka.data.PageCounts.pageOf(m.now.bookId, m.now.readChar, m.now.textChars).first}")
         }.joinToString(", ")
         val at = maxOf(if (m.listen) m.now.listenAt else 0L, if (m.read) m.now.readAt else 0L)
         androidx.compose.material3.Surface(
@@ -578,7 +582,7 @@ class MainActivity : ComponentActivity() {
      */
     @Composable
     private fun WebOfferBar(o: ru.zf.slushalka.ui.AppState.WebOffer, onYes: () -> Unit, onNo: () -> Unit) {
-        val page = o.char / ru.zf.slushalka.data.Settings.PAGE_CHARS + 1
+        val page = ru.zf.slushalka.data.PageCounts.pageOf(o.bookId, o.char, o.textChars).first
         val share = if (o.textChars > 0) " (${(o.char * 100L / o.textChars).coerceIn(0, 100)}%)" else ""
         androidx.compose.material3.Surface(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),

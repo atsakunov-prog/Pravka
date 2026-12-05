@@ -289,6 +289,12 @@ internal fun BookCard(
                 }
             }
 
+            // ------------------------------------- за сколько прочту (05.12.2026)
+            if (has.text || has.audio) {
+                ReadTimeBlock(app, book, server, has.text, has.audio)
+                KidsRow(app, book.id)
+            }
+
             // ---------------------------------------------------- что внутри
             Section("Что внутри")
             val facts = buildList {
@@ -503,6 +509,185 @@ private fun MainButton(text: String, icon: ImageVector, primary: Boolean, modifi
     }
     if (primary) Button(onClick = onClick, modifier = modifier.height(52.dp), content = content)
     else OutlinedButton(onClick = onClick, modifier = modifier.height(52.dp), content = content)
+}
+
+/** Темп человека из журнала - для «за сколько прочту». */
+private data class Pace(
+    /** Знаков в минуту глазами (у детской книги - вслух); null - мало чтения. */
+    val cpm: Double?,
+    /** Скорость слушания; null - мало слушания. */
+    val rate: Double?,
+    /** Сколько в обычный день с книгой (за четыре недели) уходит на чтение и на слушание. */
+    val readPerDay: Long,
+    val listenPerDay: Long,
+)
+
+/**
+ * Обычный темп, пока своего нет: про себя взрослый читает около 1300 знаков
+ * в минуту, вслух детям - около 800 (с выражением и остановками).
+ */
+private const val DEFAULT_CPM = 1300.0
+private const val DEFAULT_KIDS_CPM = 800.0
+
+/**
+ * «За сколько прочту» (05.12.2026, владелец: «в описании книги - за сколько
+ * прочту»): текст - знаки через свой темп из журнала, запись - на 1× и на
+ * своей скорости, и сколько это дней в своём ритме. У детской книги - темп и
+ * вечера детского журнала.
+ */
+@Composable
+private fun ReadTimeBlock(
+    app: SlushalkaApp,
+    book: ru.zf.slushalka.library.Book,
+    server: ru.zf.slushalka.data.ServerLibrary.ServerBook?,
+    hasText: Boolean,
+    hasAudio: Boolean,
+) {
+    val rev by app.journal.rev.collectAsState()
+    val posRev by app.state.positionsRev.collectAsState()
+    val st = remember(posRev, book.id) { app.state.stateOf(book.id) }
+    val kids = st.kids
+    val pace by produceState<Pace?>(null, rev, kids) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                val r = ru.zf.slushalka.stats.Stats.report(app.journal.everywhere().filter { it.kids == kids })
+                val days = (0 until 28).map { r.day(r.today.minusDays(it.toLong())) }
+                val readDays = days.filter { it.readMs >= 5 * 60_000L }
+                val listenDays = days.filter { it.listenMs >= 5 * 60_000L }
+                Pace(
+                    cpm = r.readCpm,
+                    rate = r.listenRate,
+                    readPerDay = if (readDays.isEmpty()) 0L else readDays.sumOf { it.readMs } / readDays.size,
+                    listenPerDay = if (listenDays.isEmpty()) 0L else listenDays.sumOf { it.listenMs } / listenDays.size,
+                )
+            }.getOrNull()
+        }
+    }
+    // Знаков в тексте: читалка знает точно, иначе прикидка по размеру файла
+    // на сервере (fb2 - около 2,5 байта на знак, epub сжат - около 0,9).
+    val chars: Long? = when {
+        st.textChars > 0 -> st.textChars.toLong()
+        (server?.textBytes ?: 0L) > 0L -> {
+            val epub = server?.mainText?.path?.endsWith(".epub", true) == true
+            (server!!.textBytes / if (epub) 0.9 else 2.5).toLong()
+        }
+        else -> null
+    }
+    val p = pace
+    val lines = ArrayList<String>()
+    var note: String? = null
+    val dayWord: (Int) -> String = { n ->
+        if (kids) plural(n, "вечер", "вечера", "вечеров") else plural(n, "день", "дня", "дней")
+    }
+    if (hasText && chars != null && chars > 0) {
+        val own = p?.cpm?.takeIf { it > 50 }
+        val cpm = own ?: if (kids) DEFAULT_KIDS_CPM else DEFAULT_CPM
+        val totalMs = (chars / cpm * 60_000).toLong()
+        val read = st.readChar.coerceAtLeast(0).toLong().coerceAtMost(chars)
+        val started = read > ru.zf.slushalka.data.Settings.PAGE_CHARS && read < chars * 0.98
+        val leftMs = ((chars - read) / cpm * 60_000).toLong()
+        val base = if (started) leftMs else totalMs
+        val perDay = p?.readPerDay ?: 0L
+        val days = if (perDay >= 5 * 60_000L) Math.ceil(base.toDouble() / perDay).toInt().coerceAtLeast(1) else null
+        lines += buildString {
+            append(if (kids) "Вслух детям: " else "Глазами: ")
+            if (started) append("осталось ≈ ${formatSpan(leftMs)} из ${formatSpan(totalMs)}")
+            else append("≈ ${formatSpan(totalMs)}")
+            if (days != null) append(" · $days ${dayWord(days)} по ${formatSpan(perDay)}")
+        }
+        note = if (own != null) "Темп - свой: ${fmtInt(own.toInt())} зн./мин" + (if (kids) " вслух детям." else ".")
+        else "Темп - обычный (${fmtInt(cpm.toInt())} зн./мин): свой появится после десяти минут чтения."
+        if (st.textChars <= 0) note += " Объём прикинут по файлу - точнее станет, когда книгу откроешь."
+    }
+    if (hasAudio) {
+        val total = book.totalMs.takeIf { it > 0 } ?: server?.audioMs ?: 0L
+        if (total > 0) {
+            val rate = p?.rate?.takeIf { it > 0.5 }
+            val started = st.absMs > 60_000 && st.absMs < total * 0.98
+            val left = (total - st.absMs).coerceAtLeast(0)
+            val perDay = p?.listenPerDay ?: 0L
+            lines += buildString {
+                append("Слушать: ")
+                if (started) append("осталось ${formatSpan(left)} записи из ${formatSpan(total)}")
+                else append("${formatSpan(total)} на 1×")
+                if (rate != null && kotlin.math.abs(rate - 1.0) > 0.04) {
+                    val real = ((if (started) left else total) / rate).toLong()
+                    append(" · на твоих ${formatSpeed(rate.toFloat())} — ${formatSpan(real)}")
+                }
+                val real = ((if (started) left else total) / (rate ?: 1.0)).toLong()
+                if (perDay >= 5 * 60_000L) {
+                    val d = Math.ceil(real.toDouble() / perDay).toInt().coerceAtLeast(1)
+                    append(" · $d ${dayWord(d)} по ${formatSpan(perDay)}")
+                }
+            }
+        }
+    }
+    if (lines.isEmpty()) return
+    Section(if (kids) "За сколько прочитаем детям" else "За сколько прочту")
+    lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 2.dp)) }
+    note?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/**
+ * «Читаю детям» (05.12.2026): чтение книги - в детскую статистику. Если у
+ * книги уже есть своё прочитанное - спросить, перенести ли его туда (и
+ * обратно при снятии): иначе начатая с детьми книга полжизни числилась бы
+ * своим чтением.
+ */
+@Composable
+private fun KidsRow(app: SlushalkaApp, bookId: String) {
+    val posRev by app.state.positionsRev.collectAsState()
+    val kids = remember(posRev, bookId) { app.state.stateOf(bookId).kids }
+    var ask by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                val on = !kids
+                // Сколько уже прочитано «не туда» - его и предлагаем перенести.
+                val moved = app.journal.activeOf(bookId, kids = !on)
+                if (moved >= 5 * 60_000L) ask = on to moved else app.state.setKids(bookId, on)
+            }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.ChildCare, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Читаю детям", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (kids) "Чтение этой книги идёт в детскую статистику и награды"
+                else "Своя статистика, темп и награды за чтение вслух детям",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        androidx.compose.material3.Switch(checked = kids, onCheckedChange = null)
+    }
+    ask?.let { (on, ms) ->
+        AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text(if (on) "Перенести прочитанное?" else "Вернуть прочитанное?") },
+            text = {
+                Text(
+                    if (on) "У этой книги уже ${formatSpan(ms)} в твоей статистике. Перенести их в детскую - или считать детским только то, что дальше?"
+                    else "У этой книги ${formatSpan(ms)} в детской статистике. Вернуть их в твою - или только дальше читать как своё?"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { app.state.setKids(bookId, on, retag = true); ask = null }) {
+                    Text(if (on) "Перенести" else "Вернуть")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { app.state.setKids(bookId, on, retag = false); ask = null }) { Text("Только дальше") }
+            },
+        )
+    }
 }
 
 @Composable

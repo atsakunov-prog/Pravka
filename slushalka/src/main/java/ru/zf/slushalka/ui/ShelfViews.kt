@@ -427,8 +427,7 @@ internal fun HeroCard(
 private fun heroLine(book: Book, progress: Progress, reading: Boolean, st: ru.zf.slushalka.data.BookState): String {
     val pct = "${(progress.share * 100).toInt()}%"
     return when {
-        reading && st.readChar >= 0 -> pct + " · стр. ${st.readChar / Settings.PAGE_CHARS + 1}" +
-            (if (st.textChars > 0) " из ${st.textChars / Settings.PAGE_CHARS + 1}" else "")
+        reading && st.readChar >= 0 -> pct + " · " + ru.zf.slushalka.data.PageCounts.label(book.id, st.readChar, st.textChars)
         book.hasAudio && book.totalMs > 0 ->
             pct + " · осталось " + formatLeft((book.totalMs - st.absMs).coerceAtLeast(0), st.speed.takeIf { it > 0 } ?: 1f)
         else -> pct

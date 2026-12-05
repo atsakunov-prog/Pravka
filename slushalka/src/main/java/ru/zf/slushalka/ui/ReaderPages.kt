@@ -190,10 +190,18 @@ internal fun PagedBody(
      * (23.11.2026). null - угол листает, как прежде.
      */
     onCorner: (() -> Unit)? = null,
+    /**
+     * Книга целиком разбита на страницы (`WholeBook`): начала всех страниц -
+     * по ним читалка считает «до конца главы» страницами. null - ещё считается.
+     */
+    onWhole: (IntArray?) -> Unit = {},
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
+        val context = LocalContext.current
+        val fonts = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+        val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
         val topInset = pageTopInset(look)
         val bottomInset = readerBottomInset()
         // Меряем по карточке, а не по экрану: её поля, скругление и место под
@@ -231,8 +239,8 @@ internal fun PagedBody(
         val headingGapPx = lineHeightPx.toInt()
 
         var pages by remember { mutableStateOf<List<Page>>(emptyList()) }
-        // Средняя длина страницы в текущей разбивке: по ней и считаются
-        // номера, иначе на развороте оба номера выходили одинаковыми.
+        // Средняя длина страницы в текущей разбивке: по ней прикидывается
+        // номер, пока книга целиком ещё не посчитана.
         val pageStep = remember(pages) {
             if (pages.size < 3) 0
             else ((pages.last().startChar - pages.first().startChar) / (pages.size - 1))
@@ -241,9 +249,34 @@ internal fun PagedBody(
         val bookChars = remember(blocks) {
             blocks.lastOrNull()?.let { it.start + it.text.length } ?: 0
         }
-        fun numberOf(start: Int): PageNo? =
-            if (pageStep <= 0) null
-            else PageNo(start / pageStep + 1, (bookChars / pageStep + 1).coerceAtLeast(1))
+        // Книга целиком страницами (05.12.2026): номер - место страницы в
+        // списке, ровно +1 за листание. Ключ - всё, что меняет строку.
+        val smallCapsNow = smallCaps
+        val wholeKey = remember(
+            bookId, blocks, widthPx, heightPx, styleFor(false, true), styleFor(false, false), styleFor(true, true),
+            gap, smallCapsNow, density, lineHeightPx,
+        ) {
+            if (widthPx <= 0 || heightPx <= 0 || blocks.isEmpty()) ""
+            else WholeBook.keyOf(
+                bookId = bookId, blocks = blocks, widthPx = widthPx, heightPx = heightPx,
+                style = styleFor(false, true), contStyle = styleFor(false, false), headingStyle = styleFor(true, true),
+                gapPx = with(density) { gap.roundToPx() }, headingTopPx = lineHeightPx.toInt(),
+                headingGapPx = lineHeightPx.toInt(), lineHeightPx = lineHeightPx.toInt(),
+                smallCaps = smallCapsNow, density = density, isHeading = isHeading, noIndent = noIndent,
+            )
+        }
+        var whole by remember { mutableStateOf<Pair<String, List<Page>>?>(null) }
+        val wholePages: List<Page>? = whole?.takeIf { it.first == wholeKey && wholeKey.isNotEmpty() }?.second
+        fun numberOf(start: Int): PageNo? {
+            wholePages?.let { w -> return PageNo(WholeBook.indexOf(w, start) + 1, w.size) }
+            if (pageStep <= 0) return null
+            // Пока книга целиком считается: внутри окна номер растёт ровно на
+            // страницу, а начало окна прикидывается по средней странице.
+            val first = pages.firstOrNull() ?: return null
+            val base = first.startChar / pageStep
+            val index = Paginator.indexOf(pages, start)
+            return PageNo(base + index + 1, maxOf(bookChars / pageStep + 1, base + pages.size))
+        }
         var anchor by remember { mutableIntStateOf(-1) }
         var window by remember { mutableStateOf(0..0) }
         val scope = rememberCoroutineScope()
@@ -295,6 +328,14 @@ internal fun PagedBody(
             lastAnchor = anchor
             lastSeq = anchorSeq
             if (at < 0) return@LaunchedEffect
+            // Книга целиком уже посчитана под этот вид - переход только листает.
+            val ready = whole?.takeIf { it.first == wholeKey && wholeKey.isNotEmpty() }?.second
+            if (ready != null) {
+                if (pages !== ready) pages = ready
+                window = blocks.indices
+                pagerState.scrollToPage(slotOf(WholeBook.indexOf(ready, at)).coerceIn(0, slotOf(ready.lastIndex)))
+                return@LaunchedEffect
+            }
             val range = windowFor(at)
             window = range
             val fresh = Paginator.paginate(
@@ -326,6 +367,41 @@ internal fun PagedBody(
         }
 
 
+        // Книга целиком: с диска или счётом в фоне. Пауза перед счётом - кегль
+        // и поля часто крутят несколько раз подряд, считать каждый незачем.
+        LaunchedEffect(wholeKey) {
+            if (wholeKey.isEmpty()) return@LaunchedEffect
+            if (whole?.first == wholeKey) return@LaunchedEffect
+            onWhole(null)
+            val ready = WholeBook.cached(context, wholeKey, blocks) ?: run {
+                kotlinx.coroutines.delay(700)
+                runCatching {
+                    WholeBook.paginate(
+                        context = context, key = wholeKey, blocks = blocks,
+                        fonts = fonts, density = density, direction = direction,
+                        style = style, contStyle = contStyle, headingStyle = headingStyle,
+                        isHeading = isHeading, noIndent = noIndent,
+                        annotate = { txt, opens ->
+                            if (opens && smallCaps) openingText(txt, 0, TextInk(), palette)
+                            else androidx.compose.ui.text.AnnotatedString(txt)
+                        },
+                        widthPx = widthPx, heightPx = heightPx, gapPx = gapPx,
+                        headingTopPx = headingTopPx, headingGapPx = headingGapPx,
+                        lineHeightPx = lineHeightPx.toInt(),
+                    )
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            } ?: return@LaunchedEffect
+            if (ready.isEmpty()) return@LaunchedEffect
+            // Встать на ту же страницу в новой разбивке: читаемое место - начало
+            // показанной, до первого показа - якорь.
+            val at = if (shownStart >= 0) shownStart else anchor
+            whole = wholeKey to ready
+            pages = ready
+            window = blocks.indices
+            if (at >= 0) pagerState.scrollToPage(slotOf(WholeBook.indexOf(ready, at)).coerceIn(0, slotOf(ready.lastIndex)))
+            onWhole(IntArray(ready.size) { ready[it].startChar })
+        }
+
         LaunchedEffect(pagerState, pages) {
             snapshotFlow { pagerState.currentPage }
                 .distinctUntilChanged()
@@ -342,7 +418,8 @@ internal fun PagedBody(
                     // середину текущую страницу. Только если окно правда
                     // сдвинется, иначе пересчёт пошёл бы по кругу.
                     val nearEdge = first <= 1 || last >= pages.lastIndex - 1
-                    if (nearEdge && windowFor(page.startChar) != window) anchor = page.startChar
+                    val wholeOn = whole?.first == wholeKey && pages === whole?.second
+                    if (!wholeOn && nearEdge && windowFor(page.startChar) != window) anchor = page.startChar
                 }
         }
 
@@ -692,6 +769,13 @@ data class PageMarks(
     val number: String = "",
     /** Время - во весь экран, где часов системы не видно (16.11.2026); у внутреннего края, напротив номера. */
     val clock: String = "",
+    /**
+     * Сколько осталось (05.12.2026, владелец: «показывать внизу во время
+     * чтения, сколько до конца главы и до конца книги»): «глава 6 мин ·
+     * книга 4 ч 10 мин» - по своему темпу, у детской книги - по детскому.
+     * Варианты от полного к короткому: рисуется первый, что влезает.
+     */
+    val left: List<String> = emptyList(),
 ) {
     val head: Boolean get() = author.isNotEmpty() || title.isNotEmpty() || chapter.isNotEmpty()
     val foot: Boolean get() = number.isNotEmpty()
@@ -1040,15 +1124,30 @@ internal fun BoxScope.PageMarksLayer(
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // Время - у корешка, номер - у наружного края; на левой странице
-                // разворота времени нет: одного на разворот хватает.
+                // разворота времени нет: одного на разворот хватает. Между ними -
+                // сколько осталось, тоже одно на разворот.
                 if (side != PageSide.LEFT) {
-                    if (marks.clock.isNotEmpty()) Text(marks.clock, style = small, maxLines = 1)
-                    Spacer(Modifier.weight(1f))
+                    if (marks.clock.isNotEmpty()) {
+                        Text(marks.clock, style = small, maxLines = 1)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    FitLine(marks.left, small, Modifier.weight(1f))
+                    Spacer(Modifier.width(10.dp))
                 }
                 Text(marks.number, style = small, maxLines = 1)
                 if (side == PageSide.LEFT) Spacer(Modifier.weight(1f))
             }
         }
+    }
+    if (marks.corner.isNotEmpty() && marks.left.isNotEmpty() && side != PageSide.LEFT) {
+        FitLine(
+            marks.left,
+            small,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(0.5f)
+                .padding(bottom = 12.dp),
+        )
     }
     if (marks.corner.isNotEmpty()) {
         Text(
@@ -1073,6 +1172,28 @@ internal fun BoxScope.PageMarksLayer(
  * больше половины, левая - весь остаток. Ряд с весами делил бы строку
  * пополам всегда, и длинное название обрезалось бы рядом с короткой главой.
  */
+/**
+ * Строка из вариантов от полного к короткому (05.12.2026): рисует первый,
+ * что влезает в ширину целиком, без многоточия посреди числа.
+ */
+@Composable
+private fun FitLine(variants: List<String>, style: TextStyle, modifier: Modifier) {
+    if (variants.isEmpty()) {
+        Spacer(modifier)
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val max = constraints.maxWidth
+        val text = remember(variants, max, style) {
+            variants.firstOrNull {
+                measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <= max
+            } ?: variants.last()
+        }
+        Text(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun HeadRow(left: @Composable () -> Unit, right: @Composable () -> Unit) {
     Layout(contents = listOf(left, right), modifier = Modifier.fillMaxWidth()) { (leftM, rightM), constraints ->

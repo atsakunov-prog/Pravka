@@ -27,6 +27,22 @@ object Stats {
     /** Меньше минуты за день - день не в счёт: серия и «дней с книгой» смотрят на это. */
     const val DAY_COUNTS_MS = 60_000L
 
+    /**
+     * Страница статистики - тысяча знаков (05.12.2026, владелец: «скорость на
+     * страницу - условно 1000 знаков»). Страница читалки зависит от экрана и
+     * кегля, на телефоне и на читалке она разная, а темп и объём должны
+     * сравниваться между устройствами и месяцами - поэтому мерка своя и
+     * постоянная. Тысяча - около экрана телефона обычным кеглем.
+     */
+    const val PAGE_CHARS = 1000
+
+    /**
+     * Сколько знаков в часе записи на 1×: чтец говорит около 150 слов в минуту,
+     * слово с пробелом - шесть с половиной знаков. Нужна там, где у книги есть
+     * только звук, а сравнить надо со страницами (толстая книга, прикидки).
+     */
+    const val AUDIO_CHARS_PER_HOUR = 58_000L
+
     /** Итоги за что угодно: день, час суток, книгу, всё время. */
     class Totals {
         var listenMs = 0L
@@ -40,7 +56,10 @@ object Stats {
 
         val activeMs: Long get() = listenMs + readMs + aloudMs
         val textMs: Long get() = readMs + aloudMs
-        val pages: Double get() = chars / Settings.PAGE_CHARS.toDouble()
+        /** Страниц по 1000 знаков - глазами и озвучкой. */
+        val pages: Double get() = chars / PAGE_CHARS.toDouble()
+        /** Страниц глазами. */
+        val readPages: Double get() = readChars / PAGE_CHARS.toDouble()
         val isEmpty: Boolean get() = activeMs == 0L && chars == 0L && coveredMs == 0L
 
         fun add(s: Session, frac: Double = 1.0) {
@@ -74,6 +93,9 @@ object Stats {
         /** Знаков в минуту глазами; меньше десяти минут чтения - оценке верить нельзя. */
         fun readCpm(minMs: Long = 10 * 60_000L): Double? =
             if (readMs >= minMs && readChars > 0) readChars / (readMs / 60_000.0) else null
+
+        /** Страниц (по 1000 знаков) в час глазами. */
+        fun readPagesPerHour(minMs: Long = 10 * 60_000L): Double? = readCpm(minMs)?.let { it * 60 / PAGE_CHARS }
 
         /** Во сколько раз запись шла быстрее часов: 1,0 - как есть, 1,5 - полтора часа книги за час. */
         fun listenRate(minMs: Long = 10 * 60_000L): Double? =

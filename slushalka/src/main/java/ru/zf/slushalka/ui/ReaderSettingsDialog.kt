@@ -598,6 +598,18 @@ fun BookToolsSheet(
     PaperSheet(app = app, onClose = onClose, icon = Glyphs.MenuBook, title = "Книга", subtitle = book?.title) {
         Spacer(Modifier.height(6.dp))
         if (onCard != null) PaperRow(Icons.Default.Info, "О книге", "Карточка: о чём она, что в ней есть, заметки, удалить") { onCard() }
+        // «Читаю детям» (05.12.2026): тумблер на случай исключения - взрослую
+        // книгу вслух детям или детскую себе. Та же отметка, что в карточке.
+        book?.let { b ->
+            val rev by state.positionsRev.collectAsState()
+            val kids = remember(rev, b.id) { state.stateOf(b.id).kids }
+            PaperToggle(
+                "Читаю детям",
+                kids,
+                if (kids) "Чтение этой книги идёт в детскую статистику, темп - детский"
+                else "Включи, если читаешь эту книгу вслух детям: своя статистика и награды",
+            ) { on -> state.setKids(b.id, on) }
+        }
         if (onRazbor != null) PaperRow(Glyphs.Lightbulb, "Разбор", "От сервера: о книге, идеи, линзы, книга за 15 минут") { onRazbor() }
         if (extracted > 0) {
             PaperRow(

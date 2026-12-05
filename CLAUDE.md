@@ -264,7 +264,18 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     перемотки в «пройдено» не идут) и `Stats.kt` (сводки из журнала: дни,
     недели, месяцы, часы суток, книги, темп, серия, прогноз, итоги отрезка
     `Report.summary`; читательские сутки с четырёх утра; на экране — «Итоги»
-    с Claude и пометками и «Год клетками»).
+    с Claude и пометками и «Год клетками»). Страница статистики — 1000 знаков
+    (`Stats.PAGE_CHARS`, 05.12.2026), не путать с `Settings.PAGE_CHARS` 1800.
+    **Детское чтение** (05.12.2026): метка книги `BookState.kids`/`kidsAt`
+    (едет файлом мест, побеждает поздняя `kidsAt`), подходы с `kids`
+    (`"d":1`), `Journal.kidsOf` / `retag` / `activeOf`; на экране чипы
+    «Я»/«Детям», карточка «Неделя, месяц, год» — `PeriodsCard`.
+    **Награды**: `Awards.kt` (семейства со ступенями, `compute` задним числом
+    из журнала и дочитанных — 90% или «Прочитано», `AppState.finishedBooks`),
+    `AwardStore.kt` (показанные, первый подсчёт и старше 48 ч — молча),
+    `AppState.watchAwards` (опрос 30 с и `checkAwardsSoon`), вид —
+    `ui/AwardViews.kt` (`AwardBanner` сверху в `MainActivity`, `AwardsGrid`,
+    медали путями без картинок); тесты — `AwardsTest`.
   - `widget/ContinueWidget.kt` — виджет «Продолжить» на RemoteViews (без
     Glance); обновляется из `MainActivity.onStop` и `AppState.open`, тап —
     `ACTION_CONTINUE`, его ловит `MainActivity`.
@@ -302,7 +313,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     читалки — `cardRequest` в `MainActivity`; «Читать» — `readBook`, читалкой
     и у книги со звуком, «назад» — на полку, `readerBack`; «Слушать» —
     `listenBook`: запись — плеер и пуск, без записи — читалка и
-    `requestVoice`; ряд «Пересказ голосом 15/30/60» — `RetellRow`; отложить и
+    `requestVoice`; ряд «Пересказ голосом 15/30/60» — `RetellRow`; «За сколько
+    прочту» — `ReadTimeBlock` (свой темп из журнала, иначе 1300/800 зн./мин),
+    метка «Читаю детям» — `KidsRow` (с вопросом о переносе); отложить и
     «прочитано» — `AppState.setShelved/setFinished`; удалить из
     библиотеки — `AppState.removeFromLibrary`: заказ `REMOVE_ORDER` в папке
     книги на сервере, полка прячет сразу по `removed.json`; сверка с
@@ -311,7 +324,11 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `ReaderType.kt` (бумага, шрифты, типограф, краска в строке `litText`),
     `ReaderScroll.kt` (лента), `ReaderPages.kt` (страницы, колонтитулы, поля:
     верхнее и нижнее не уже колонтитула с линейкой — `markReserve(markLine)`,
-    те же числа рисуют колонтитул),
+    те же числа рисуют колонтитул; «сколько осталось» — `PageMarks.left`
+    вариантами, рисует `FitLine`, строит `leftLine` в `ReaderScreen.kt`),
+    **книга целиком** — `WholeBook.kt` (разбивка всей книги в фоне и кэш
+    `cacheDir/whole`: номер страницы точный, +1 на листание; число страниц —
+    в `data/PageCounts.kt` для полки и виджета, 05.12.2026),
     `ReaderPictures.kt` (картинки); обвязка — `ReaderChrome.kt`:
     плашки-карточки `BarCard` со значками `BarAction`, выезжают из-за своего
     края, высота меряется с отступами — по ней прокрутка знает, сколько строк

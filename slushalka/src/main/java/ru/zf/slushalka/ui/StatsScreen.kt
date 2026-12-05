@@ -97,14 +97,22 @@ fun StatsScreen(app: SlushalkaApp, onBack: () -> Unit) {
             tick++
         }
     }
-    val report by produceState<Stats.Report?>(initialValue = null, rev, tick) {
-        value = withContext(Dispatchers.Default) { Stats.report(app.journal.everywhere()) }
+    // «Я» или «Детям» (05.12.2026): чтение детям - своя статистика, свой темп
+    // и свои награды; переключатель - только когда детское чтение было.
+    var kidsView by remember { mutableStateOf(false) }
+    val hasKids = remember(rev, tick) { app.journal.everywhere().any { it.kids } }
+    val awardsNow by app.state.awards.collectAsState()
+    LaunchedEffect(Unit) { app.state.checkAwardsSoon() }
+    val report by produceState<Stats.Report?>(initialValue = null, rev, tick, kidsView) {
+        value = withContext(Dispatchers.Default) {
+            Stats.report(app.journal.everywhere().filter { it.kids == kidsView })
+        }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Статистика") },
+                title = { Text(if (kidsView) "Чтение детям" else "Статистика") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
@@ -127,15 +135,38 @@ fun StatsScreen(app: SlushalkaApp, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            if (hasKids || kidsView) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !kidsView, onClick = { kidsView = false }, label = { Text("Я") })
+                    FilterChip(
+                        selected = kidsView,
+                        onClick = { kidsView = true },
+                        label = { Text("Детям") },
+                        leadingIcon = { Icon(Glyphs.ChildCare, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    )
+                }
+            }
+            val awards = awardsNow?.let { if (kidsView) it.kids else it.own }
+            val finished = awardsNow?.finished.orEmpty().filter { it.kids == kidsView }
             if (r.sessions.isEmpty()) {
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "Пока пусто. Журнал начнёт заполняться с первого пуска записи или " +
+                    if (kidsView) "Детского чтения пока нет. Отметь книгу «Читаю детям» - в её карточке или в " +
+                        "меню читалки, - и всё её чтение пойдёт сюда: свой темп, свои вечера и награды."
+                    else "Пока пусто. Журнал начнёт заполняться с первого пуска записи или " +
                         "перелистнутой страницы: сколько слушал и читал, в какое время, как быстро " +
                         "и к каким книгам возвращаешься.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (awards != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Section("Награды") {
+                        AwardsHint(kidsView)
+                        Spacer(Modifier.height(8.dp))
+                        AwardsGrid(awards)
+                    }
+                }
                 Spacer(Modifier.height(48.dp))
                 return@Column
             }
@@ -152,6 +183,18 @@ fun StatsScreen(app: SlushalkaApp, onBack: () -> Unit) {
                 modifier = Modifier.padding(top = 4.dp),
             )
             Spacer(Modifier.height(14.dp))
+            PeriodsCard(r, finished, kidsView)
+            if (awards != null) {
+                Spacer(Modifier.height(14.dp))
+                Section("Награды") {
+                    if (awards.none { it.level > 0 }) {
+                        AwardsHint(kidsView)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    AwardsGrid(awards)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             SummaryCard(app, r, books)
             Spacer(Modifier.height(14.dp))
             YearCard(r)
@@ -160,7 +203,7 @@ fun StatsScreen(app: SlushalkaApp, onBack: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             WhenCard(r)
             Spacer(Modifier.height(14.dp))
-            PaceCard(r)
+            PaceCard(r, kidsView)
             Spacer(Modifier.height(14.dp))
             BooksCard(app, r, books, current, text?.length ?: 0)
             Spacer(Modifier.height(18.dp))
@@ -257,8 +300,89 @@ private fun parts(t: Stats.Totals): String = buildList {
     }
     if (t.readMs > 0) add("читал ${formatSpan(t.readMs)}")
     if (t.aloudMs > 0) add("озвучка ${formatSpan(t.aloudMs)}")
-    if (t.chars >= Settings.PAGE_CHARS / 2) add("${fmtPages(t.pages)} стр.")
+    if (t.chars >= Stats.PAGE_CHARS / 2) add("${fmtPages(t.pages)} стр.")
 }.joinToString(" · ")
+
+// ---------------------------------------------------- неделя, месяц, год
+
+/**
+ * Неделя, месяц, год - календарные, по сегодня (05.12.2026, владелец:
+ * «сколько читал всего на неделе, в месяц, в год»). Страница - тысяча знаков;
+ * слушание - сколько записи прошло в темпе 1× и за сколько на самом деле.
+ */
+@Composable
+private fun PeriodsCard(r: Stats.Report, finished: List<ru.zf.slushalka.stats.Awards.Finished>, kids: Boolean) {
+    val today = r.today
+    val periods = listOf(
+        "Неделя" to (today.with(java.time.DayOfWeek.MONDAY) to today),
+        "Месяц" to (today.withDayOfMonth(1) to today),
+        "Год" to (today.withDayOfYear(1) to today),
+    )
+    val sums = remember(r) { periods.map { (_, range) -> r.summary(range.first, range.second) } }
+    Section(if (kids) "Детям: неделя, месяц, год" else "Неделя, месяц, год") {
+        Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.width(118.dp))
+            periods.forEach { (title, _) ->
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        val rows = buildList<Pair<String, (Stats.Summary) -> String>> {
+            // Меньше минуты - коротко: «меньше минуты» не влезало в столбец.
+            fun dash(ms: Long) = when {
+                ms <= 0 -> "—"
+                ms < 60_000 -> "<1 мин"
+                else -> formatSpan(ms)
+            }
+            add("Всего с книгой" to { s -> dash(s.totals.activeMs) })
+            add((if (kids) "Читал вслух" else "Читал глазами") to { s -> dash(s.totals.readMs) })
+            add("Страниц" to { s -> if (s.totals.readChars >= Stats.PAGE_CHARS / 2) fmtPages(s.totals.readPages) else "—" })
+            add("На страницу" to { s ->
+                s.totals.readCpm(5 * 60_000L)?.let { cpm -> formatClockShort((Stats.PAGE_CHARS / cpm * 60).toLong()) } ?: "—"
+            })
+            if (sums.any { it.totals.listenMs > 0 }) {
+                add("Слушал" to { s -> dash(s.totals.listenMs) })
+                add("Записи на 1×" to { s -> dash(s.totals.coveredMs) })
+                add("Скорость" to { s -> s.totals.listenRate(5 * 60_000L)?.let { formatSpeed(it.toFloat()) } ?: "—" })
+            }
+            if (sums.any { it.totals.aloudMs > 0 }) add("Озвучка" to { s -> dash(s.totals.aloudMs) })
+            add("Дочитано книг" to { s ->
+                val n = finished.count { Stats.readingDay(it.at, r.zone) in s.from..s.to }
+                if (n > 0) n.toString() else "—"
+            })
+            add("Дней с книгой" to { s -> "${s.activeDays} из ${s.spanDays}" })
+        }
+        rows.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(118.dp),
+                )
+                sums.forEach { sum ->
+                    Text(
+                        value(sum),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Note(
+            "Страница - 1000 знаков, одна мерка для телефона и читалки." +
+                (if (sums.any { it.totals.listenMs > 0 }) " «Записи на 1×» - сколько книги прошло бы за это время в обычном темпе чтеца." else "")
+        )
+    }
+}
 
 // --------------------------------------------------------------- динамика
 
@@ -393,29 +517,41 @@ private fun weekPhrase(r: Stats.Report): String {
 // -------------------------------------------------------------------- темп
 
 @Composable
-private fun PaceCard(r: Stats.Report) {
+private fun PaceCard(r: Stats.Report, kids: Boolean) {
     Section("Темп") {
         val cpm = r.readCpm
         val rate = r.listenRate
         val lines = buildList {
             if (cpm != null) {
-                val perPage = (Settings.PAGE_CHARS / cpm * 60).toLong()
+                // Страница статистики - тысяча знаков (05.12.2026).
+                val perPage = (Stats.PAGE_CHARS / cpm * 60).toLong()
                 add(
-                    "Читаю ${fmtInt(cpm.toInt())} зн./мин — ${fmtPages(cpm * 60 / Settings.PAGE_CHARS)} стр. в час, " +
-                        "страница за ${formatClockShort(perPage)}."
+                    (if (kids) "Читаю детям " else "Читаю ") +
+                        "${fmtInt(cpm.toInt())} зн./мин — ${fmtPages(cpm * 60 / Stats.PAGE_CHARS)} стр. в час, " +
+                        "страница (1000 знаков) за ${formatClockShort(perPage)}."
                 )
             } else if (r.all.readMs > 0) {
-                add("Темп чтения глазами прояснится после десяти минут с книгой.")
+                add("Темп чтения прояснится после десяти минут с книгой.")
             }
             if (rate != null) {
                 add(
                     "Слушаю в среднем на ${formatSpeed(rate.toFloat())}: час записи за " +
                         "${formatSpan((3600_000 / rate).toLong())}."
                 )
+                // Сколько это в обычном темпе (05.12.2026, владелец: «сколько будет,
+                // если слушать книгу стандартным темпом»).
+                val m = r.last30
+                if (m.listenMs >= 10 * 60_000L && m.coveredMs > 0) {
+                    val saved = m.coveredMs - m.listenMs
+                    add(
+                        "За 30 дней прослушано ${formatSpan(m.coveredMs)} записи (в темпе 1×) за ${formatSpan(m.listenMs)}" +
+                            (if (saved > 5 * 60_000L) " — скорость сберегла ${formatSpan(saved)}." else ".")
+                    )
+                }
             }
             val aloudCpm = r.last30.let { if (it.aloudMs >= 10 * 60_000L) (it.chars - it.readChars) / (it.aloudMs / 60_000.0) else null }
             if (aloudCpm != null && aloudCpm > 0) {
-                add("Озвучка идёт ${fmtInt(aloudCpm.toInt())} зн./мин — ${fmtPages(aloudCpm * 60 / Settings.PAGE_CHARS)} стр. в час.")
+                add("Озвучка идёт ${fmtInt(aloudCpm.toInt())} зн./мин — ${fmtPages(aloudCpm * 60 / Stats.PAGE_CHARS)} стр. в час.")
             }
             if (r.medianSessionMs > 0) {
                 val longest = r.longest
@@ -473,7 +609,7 @@ private fun BooksCard(
                     if (bs.spanDays > bs.days) "${bs.days} ${plural(bs.days, "день", "дня", "дней")} из ${bs.spanDays}"
                     else "${bs.days} ${plural(bs.days, "день", "дня", "дней")}"
                 )
-                if (t.chars >= Settings.PAGE_CHARS) add("${fmtPages(t.pages)} стр.")
+                if (t.chars >= Stats.PAGE_CHARS) add("${fmtPages(t.pages)} стр.")
                 if (listenedAll > t.listenMs + 5 * 60_000L) add("всего в наушниках ${formatSpan(listenedAll)}")
             }
             Text(
@@ -532,9 +668,9 @@ private fun forecastLine(
     // Книга без записи: длина текста известна только у открытой книги.
     if (!isCurrent || textLength <= 0 || readChar < 0) return null
     val leftChars = (textLength - readChar).toLong().coerceAtLeast(0)
-    if (leftChars < Settings.PAGE_CHARS) return null
+    if (leftChars < Stats.PAGE_CHARS) return null
     val f = Stats.forecastText(leftChars, r.readCpm, recent.readMs / 14, r.today) ?: return null
-    return "Осталось ${fmtPages(leftChars / Settings.PAGE_CHARS.toDouble())} стр., это ${formatSpan(f.realLeftMs)} чтения" +
+    return "Осталось ${fmtPages(leftChars / Stats.PAGE_CHARS.toDouble())} стр., это ${formatSpan(f.realLeftMs)} чтения" +
         (f.days?.let { d -> " — при таком темпе ещё $d ${plural(d, "день", "дня", "дней")}, к ${formatDay(f.date!!)}" } ?: "") + "."
 }
 
@@ -893,10 +1029,10 @@ fun plural(n: Int, one: String, few: String, many: String): String {
     }
 }
 
-private fun fmtInt(n: Int): String = String.format(Locale.forLanguageTag("ru"), "%,d", n)
+internal fun fmtInt(n: Int): String = String.format(Locale.forLanguageTag("ru"), "%,d", n)
 
 /** Страницы: до десяти - с половинками, дальше целыми. */
-private fun fmtPages(p: Double): String =
+internal fun fmtPages(p: Double): String =
     if (p < 10) "%.1f".format(p).replace('.', ',').removeSuffix(",0") else p.toInt().toString()
 
 /** «1 мин 25 с» - для коротких промежутков, где минуты без секунд слишком грубы. */
