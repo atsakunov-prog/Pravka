@@ -173,6 +173,28 @@ object Paginator {
                         constraints = Constraints(maxWidth = widthPx),
                     )
                 }
+                // Осталась одна строка, и та выросла (05.12.2026, «съедаются
+                // внизу строки»): в целом абзаце строка ужата - у выключки по
+                // ширине пробелы чуть сжимаются, а отрезанный кусок кончается
+                // этой строкой, последняя строка абзаца не сжимается, и слово
+                // уезжает на вторую. Снимать строки дальше некуда - снимаем
+                // слова; не влезло ни одного - весь абзац на следующую
+                // страницу. Раньше кусок вставал как есть, на строку выше
+                // места, и его низ срезало краем полосы.
+                while (fit.size.height > remaining) {
+                    val space = text.lastIndexOf(' ', end - 1)
+                    if (space <= 0) break
+                    end = space
+                    fit = measurer.measure(
+                        annotate(text.substring(0, end), opens),
+                        st,
+                        constraints = Constraints(maxWidth = widthPx),
+                    )
+                }
+                if (fit.size.height > remaining && !(pieces.isEmpty() && used == 0)) {
+                    flush()
+                    continue
+                }
                 if (pageStart < 0) pageStart = base
                 pieces.add(PagePiece(text.substring(0, end), null, base, head, heading))
                 // Занятое место надо досчитать ДО закрытия страницы: страница

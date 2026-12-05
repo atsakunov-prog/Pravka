@@ -234,6 +234,12 @@ internal fun PagedBody(
         // Воздух вокруг заголовка - тоже целые строки, иначе всё, что под
         // ним, съезжает с сетки.
         val headingAir = with(density) { lineHeightPx.toDp() }
+        // Текст на странице рисуется ровно этой шириной, а не во всю колонку
+        // (05.12.2026). Колонка на пару пикселей шире мерки (запас выше), а
+        // разбивка абзаца целиком - не монотонная: в чуть более широкой
+        // строке абзац изредка раскладывается на строку длиннее, и она
+        // срезалась бы краем полосы. Одна ширина - одна раскладка.
+        val textWidth = with(density) { widthPx.toDp() }
         val gapPx = with(density) { gap.roundToPx() }
         val headingTopPx = lineHeightPx.toInt()
         val headingGapPx = lineHeightPx.toInt()
@@ -686,7 +692,7 @@ internal fun PagedBody(
                         },
                         ink = ink,
                         onPicture = onPicture, noIndent = noIndent, headingAir = headingAir,
-                        smallCaps = smallCaps, imperfect = imperfect,
+                        smallCaps = smallCaps, imperfect = imperfect, textWidth = textWidth,
                         onChapters = onChapters, modifier = modifier,
                     )
                 }
@@ -771,8 +777,8 @@ data class PageMarks(
     val clock: String = "",
     /**
      * Сколько осталось (05.12.2026, владелец: «показывать внизу во время
-     * чтения, сколько до конца главы и до конца книги»): «глава 6 мин ·
-     * книга 4 ч 10 мин» - по своему темпу, у детской книги - по детскому.
+     * чтения, сколько до конца главы и до конца книги»): «глава 0:06 ·
+     * книга 4:10» - по своему темпу, у детской книги - по детскому.
      * Варианты от полного к короткому: рисуется первый, что влезает.
      */
     val left: List<String> = emptyList(),
@@ -831,6 +837,8 @@ internal fun PageFace(
     headingAir: Dp,
     smallCaps: Boolean,
     imperfect: Boolean,
+    /** Ширина текста - та, в которой его мерила разбивка на страницы. */
+    textWidth: Dp,
     modifier: Modifier,
 ) {
     Box(
@@ -888,6 +896,7 @@ internal fun PageFace(
                     margins = margins, style = style, contStyle = contStyle, headingStyle = headingStyle,
                     gap = gap, ink = TextInk(), onPicture = onPicture, noIndent = noIndent,
                     headingAir = headingAir, smallCaps = smallCaps, imperfect = imperfect, ghost = true,
+                    textWidth = textWidth,
                 )
             }
         }
@@ -897,6 +906,7 @@ internal fun PageFace(
             margins = margins, style = style, contStyle = contStyle, headingStyle = headingStyle,
             gap = gap, ink = ink, onPicture = onPicture, noIndent = noIndent,
             headingAir = headingAir, smallCaps = smallCaps, imperfect = imperfect, ghost = false,
+            textWidth = textWidth,
         )
     }
 }
@@ -926,6 +936,7 @@ private fun PageColumn(
     smallCaps: Boolean,
     imperfect: Boolean,
     ghost: Boolean,
+    textWidth: Dp,
 ) {
     Column(
         Modifier
@@ -993,7 +1004,8 @@ private fun PageColumn(
                     },
                     onTextLayout = onLayout,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        // Той же шириной, какой мерили (см. textWidth).
+                        .width(textWidth)
                         .padding(
                             // Треть растяжки сверху, две трети снизу:
                             // заголовок должен висеть ближе к своему

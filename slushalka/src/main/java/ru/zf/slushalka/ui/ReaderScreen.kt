@@ -1788,21 +1788,8 @@ internal fun pagesBetween(starts: IntArray, from: Int, to: Int): Int {
     return idx(to - 1) - idx(from) + 1
 }
 
-/** Коротко для колонтитула: «6 мин», «1 ч 20 мин», «12 ч». */
-private fun shortSpan(min: Double, coarse: Boolean = false): String {
-    val m = kotlin.math.round(min).toLong()
-    return when {
-        m < 1 -> "<1 мин"
-        m < 60 -> "$m мин"
-        // Короткий вид - целые часы: «книга 7 ч» вместо «7 ч 2 мин».
-        coarse -> "${kotlin.math.round(m / 60.0).toLong()} ч"
-        m < 600 -> if (m % 60 == 0L) "${m / 60} ч" else "${m / 60} ч ${m % 60} мин"
-        else -> "${m / 60} ч"
-    }
-}
-
 /**
- * Строка колонтитула «глава 6 мин · книга 4 ч 10 мин» (05.12.2026): от начала
+ * Строка колонтитула «глава 0:06 · книга 4:10» (05.12.2026): от начала
  * страницы [at] до конца главы и книги по своему темпу ([cpm], у детской
  * книги - детскому). Темпа ещё нет - страницами, если книга разбита целиком;
  * нет и разбивки - пусто. У детской книги впереди «детям»: видно, в какую
@@ -1822,8 +1809,9 @@ internal fun leftLine(t: BookText, at: Int, starts: IntArray?, cpm: Double?, kid
     if (speed != null) {
         val ch = (chapterEnd - at) / speed
         val bk = (t.length - at) / speed
-        chapter = if (hasChapters) ("глава " + shortSpan(ch)) to ("гл. " + shortSpan(ch, coarse = true)) else null
-        book = ("книга " + shortSpan(bk)) to ("кн. " + shortSpan(bk, coarse = true))
+        // Часы:минуты (05.12.2026, владелец: «не 3 ч 54 мин, а 3:54»).
+        chapter = if (hasChapters) ("глава " + minutesLabel(ch)) to ("гл. " + minutesLabel(ch)) else null
+        book = ("книга " + minutesLabel(bk)) to ("кн. " + minutesLabel(bk))
     } else if (starts != null) {
         // Страниц после этой - как «до конца главы» в нижней плашке.
         chapter = if (hasChapters) {

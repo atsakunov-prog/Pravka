@@ -44,6 +44,12 @@ internal object WholeBook {
     @Volatile private var memo: Pair<String, List<Page>>? = null
 
     private const val MAGIC = 0x57484231 // "WHB1"
+    /**
+     * Версия правил разбивки: поменялся `Paginator` - старые разбивки с диска
+     * не годятся, даже если сборка та же (05.12.2026: строка, выросшая при
+     * отрезании, больше не встаёт на страницу).
+     */
+    private const val RULES = 2
     private const val KEEP_FILES = 40
 
     /**
@@ -79,7 +85,12 @@ internal object WholeBook {
             mix(if (noIndent(b.start)) 3 else 0)
         }
         val raw = listOf(
-            BuildConfig.VERSION_CODE, bookId, blocks.size, h,
+            BuildConfig.VERSION_CODE, RULES, bookId, blocks.size, h,
+            // Язык телефона: по нему Android переносит слова, а переносы
+            // меняют число строк. Сменил язык - разбивка с диска не годится
+            // (05.12.2026: на эмуляторе разбивка, посчитанная по-английски,
+            // без переносов, досталась русскому).
+            android.os.LocaleList.getDefault().toLanguageTags(),
             widthPx, heightPx, gapPx, headingTopPx, headingGapPx, lineHeightPx, smallCaps,
             density.density, density.fontScale,
             shape(style), shape(contStyle), shape(headingStyle),

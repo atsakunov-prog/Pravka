@@ -511,6 +511,9 @@ private fun MainButton(text: String, icon: ImageVector, primary: Boolean, modifi
     else OutlinedButton(onClick = onClick, modifier = modifier.height(52.dp), content = content)
 }
 
+/** «4:20» - сколько читать, как в колонтитуле читалки. */
+private fun clockOf(ms: Long): String = minutesLabel(ms / 60_000.0)
+
 /** Темп человека из журнала - для «за сколько прочту». */
 private data class Pace(
     /** Знаков в минуту глазами (у детской книги - вслух); null - мало чтения. */
@@ -591,8 +594,8 @@ private fun ReadTimeBlock(
         val days = if (perDay >= 5 * 60_000L) Math.ceil(base.toDouble() / perDay).toInt().coerceAtLeast(1) else null
         lines += buildString {
             append(if (kids) "Вслух детям: " else "Глазами: ")
-            if (started) append("осталось ≈ ${formatSpan(leftMs)} из ${formatSpan(totalMs)}")
-            else append("≈ ${formatSpan(totalMs)}")
+            if (started) append("осталось ≈ ${clockOf(leftMs)} из ${clockOf(totalMs)}")
+            else append("≈ ${clockOf(totalMs)}")
             if (days != null) append(" · $days ${dayWord(days)} по ${formatSpan(perDay)}")
         }
         note = if (own != null) "Темп - свой: ${fmtInt(own.toInt())} зн./мин" + (if (kids) " вслух детям." else ".")
@@ -608,11 +611,11 @@ private fun ReadTimeBlock(
             val perDay = p?.listenPerDay ?: 0L
             lines += buildString {
                 append("Слушать: ")
-                if (started) append("осталось ${formatSpan(left)} записи из ${formatSpan(total)}")
-                else append("${formatSpan(total)} на 1×")
+                if (started) append("осталось ${clockOf(left)} записи из ${clockOf(total)}")
+                else append("${clockOf(total)} на 1×")
                 if (rate != null && kotlin.math.abs(rate - 1.0) > 0.04) {
                     val real = ((if (started) left else total) / rate).toLong()
-                    append(" · на твоих ${formatSpeed(rate.toFloat())} — ${formatSpan(real)}")
+                    append(" · на твоих ${formatSpeed(rate.toFloat())} — ${clockOf(real)}")
                 }
                 val real = ((if (started) left else total) / (rate ?: 1.0)).toLong()
                 if (perDay >= 5 * 60_000L) {

@@ -396,13 +396,14 @@ fun batteryNow(context: android.content.Context): Int? = runCatching {
 }.getOrNull()
 
 /** Минуты по-человечески: «12 мин», «1 ч 05 мин», «5 ч». */
+/**
+ * Сколько читать - часами и минутами, как на часах: «3:54», «0:12»
+ * (05.12.2026, владелец: «не 3 ч 54 мин, а 3:54, как чч:мм»). Меньше
+ * минуты не бывает: последняя страница - это «0:01», а не ноль.
+ */
 fun minutesLabel(min: Double): String {
     val m = min.roundToLong().coerceAtLeast(1)
-    return when {
-        m < 60 -> "$m мин"
-        m < 600 -> "${m / 60} ч ${"%02d".format(m % 60)} мин"
-        else -> "${m / 60} ч"
-    }
+    return "${m / 60}:${"%02d".format(m % 60)}"
 }
 
 private val BAR_SHAPE = RoundedCornerShape(18.dp)
