@@ -80,6 +80,7 @@ import ru.zf.slushalka.data.NightVoice
 import ru.zf.slushalka.data.ServerLibrary
 import ru.zf.slushalka.data.Settings
 import ru.zf.slushalka.library.Book
+import ru.zf.slushalka.library.SeriesNext
 import ru.zf.slushalka.library.groupShelf
 import ru.zf.slushalka.library.matchesShelfQuery
 import ru.zf.slushalka.stats.BookTime
@@ -265,7 +266,9 @@ fun LibraryScreen(
     // ------------------------------------------------------------ что где
     val allBooks: List<Book> = remember(entries) { entries.map { it.book } }
     val recent = remember(rev, journalRev) { app.journal.recent() }
-    val progress = remember(allBooks, rev, recent) { allBooks.associate { it.id to progressOf(app, it, recent) } }
+    val progress = remember(allBooks, rev, recent) {
+        Progress.withSeries(allBooks, allBooks.associate { it.id to progressOf(app, it, recent) })
+    }
     fun pr(book: Book) = progress[book.id] ?: progressOf(app, book, recent)
 
     // Своя полка устройства (П7): у Бори - детское и подростковое; фильтр, а не замок.
@@ -320,8 +323,18 @@ fun LibraryScreen(
             .sortedByDescending { it.second.size }
     }
 
+    /**
+     * Следующую книгу серии начали с полки - «Читаю детям» переходит к ней от
+     * дочитанной (06.12.2026): серию с детьми и дальше читают с детьми.
+     */
+    fun carryKids(book: Book) {
+        val p = pr(book)
+        if (p.after != null && p.kids && !state.stateOf(book.id).kids) state.setKids(book.id, true)
+    }
+
     /** Продолжить тем, чем занимались последним: читал - читалкой, слушал - плеером. */
     fun continueBook(book: Book) {
+        carryKids(book)
         val target = entry(book).local ?: book
         val st = state.stateOf(book.id)
         val reading = book.hasText && (!book.hasAudio || st.readAt > st.listenAt)
@@ -342,10 +355,12 @@ fun LibraryScreen(
     fun canListen(book: Book) = has(book).audio || has(book).text
     fun canRead(book: Book) = has(book).text
     fun listen(book: Book) {
+        carryKids(book)
         val target = entry(book).local ?: book
         guard(target) { onListen(target) }
     }
     fun read(book: Book) {
+        carryKids(book)
         val target = entry(book).local ?: book
         guard(target) { onRead(target) }
     }
@@ -1408,6 +1423,11 @@ internal data class Progress(
     val time: BookTime = BookTime(),
     /** Отмечена «Читаю детям» - вечером она первая. */
     val kids: Boolean = false,
+    /**
+     * Следующая книга серии после только что дочитанной - название дочитанной
+     * (06.12.2026, [withSeries]). Такая стоит в «Читаю», даже не начатая.
+     */
+    val after: String? = null,
 ) {
     /**
      * В «Читаю сейчас»: начата, не отложена, и её правда читали или слушали
@@ -1416,12 +1436,14 @@ internal data class Progress(
      * минуту книга висела в «Читаю» месяц, и переезд папок «трогал» сразу
      * десяток. Брошенная уходит в «Отложено» сама - иначе «В процессе»
      * превращается в кладбище (на Pixel - 41 место, многие на минуту).
+     * Плюс следующая книга серии после дочитанной ([after], [withSeries]).
      */
     val now: Boolean
-        get() = started && !shelved && (
-            time.total >= Recent.GLANCE_MS ||
-                touchedAt > System.currentTimeMillis() - Recent.TWO_DAYS
-            )
+        get() = !shelved && (after != null || started && fresh)
+
+    /** Правда читали или слушали за десять дней - хоть пару минут - или открывали в эти двое суток. */
+    val fresh: Boolean
+        get() = time.total >= Recent.GLANCE_MS || touchedAt > System.currentTimeMillis() - Recent.TWO_DAYS
 
     /** «Отложено»: начата, но отложена рукой или десять дней не читалась. */
     val later: Boolean get() = started && !now
@@ -1452,6 +1474,46 @@ internal data class Progress(
                 if (evening) p.kids else !p.kids && p.time.weight >= Recent.LEAD_MS
             } ?: return sorted
             return listOf(lead) + sorted.filter { it !== lead }
+        }
+
+        /**
+         * Дочитал книгу серии - следующая встаёт в «Читаю» сама (06.12.2026).
+         * Владелец про сына: «он любит очень читать сериями… когда он
+         * дочитывает, ему Литрес обычно предлагал: "Начнём читать следующую?"».
+         * До того дочитанная (с 98%) просто пропадала из «Читаю», и у сына на
+         * последних страницах книги серии полка оказалась пустой.
+         *
+         * Дочитанная, которую читали в эти десять дней ([fresh]), отдаёт
+         * следующей ([SeriesNext]) своё место: вес для порядка и отметку «Читаю
+         * детям» - серию, начатую с детьми, и дальше читают с ними. Отложенную
+         * рукой не трогаем. Начнёт её читать - она в «Читаю» уже сама по себе,
+         * а через десять дней без чтения уйдёт, как любая.
+         */
+        fun withSeries(books: List<Book>, progress: Map<String, Progress>): Map<String, Progress> {
+            val done = { b: Book -> progress[b.id]?.done == true }
+            val prev = HashMap<String, Book>()
+            for (b in books) {
+                val p = progress[b.id] ?: continue
+                if (!p.done || !p.fresh) continue
+                val next = SeriesNext.of(b, books, done) ?: continue
+                val q = progress[next.id] ?: continue
+                if (q.shelved) continue
+                // Две дочитанные ведут к одной - место отдаёт свежая.
+                val was = prev[next.id]
+                if (was == null || p.touchedAt > (progress[was.id]?.touchedAt ?: 0L)) prev[next.id] = b
+            }
+            if (prev.isEmpty()) return progress
+            val out = HashMap(progress)
+            for ((id, b) in prev) {
+                val q = progress.getValue(id)
+                val p = progress.getValue(b.id)
+                out[id] = q.copy(
+                    after = b.title,
+                    time = BookTime(maxOf(q.time.total, p.time.total), maxOf(q.time.weight, p.time.weight)),
+                    kids = q.kids || p.kids,
+                )
+            }
+            return out
         }
     }
 }

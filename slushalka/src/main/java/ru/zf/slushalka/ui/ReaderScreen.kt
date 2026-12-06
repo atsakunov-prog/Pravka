@@ -123,6 +123,7 @@ import ru.zf.slushalka.R
 import ru.zf.slushalka.SlushalkaApp
 import ru.zf.slushalka.data.Settings
 import ru.zf.slushalka.data.readerView
+import ru.zf.slushalka.library.Book
 import ru.zf.slushalka.text.Block
 import ru.zf.slushalka.text.BookText
 /**
@@ -147,6 +148,11 @@ fun ReaderScreen(
     onTalk: (cutoff: Int, finished: Boolean) -> Unit,
     /** Карточка этой книги - из меню книги; null - некуда. */
     onCard: (() -> Unit)? = null,
+    /**
+     * Следующая книга серии - «Читать дальше» в конце книги (06.12.2026);
+     * null - кнопки нет.
+     */
+    onNextBook: ((Book) -> Unit)? = null,
 ) {
     val state = app.state
     val book by state.current.collectAsState()
@@ -165,6 +171,9 @@ fun ReaderScreen(
     val recapRequest by state.recapRequest.collectAsState()
     val razbors by app.razbor.states.collectAsState()
     val razborRequest by state.razborRequest.collectAsState()
+    // Вся библиотека - найти следующую книгу серии, когда дочитал.
+    val shelfLocal by state.books.collectAsState()
+    val shelfServer by state.serverBooks.collectAsState()
 
     var bars by remember { mutableStateOf(true) }
     var showRate by remember { mutableStateOf(false) }
@@ -593,6 +602,9 @@ fun ReaderScreen(
      * говорит голос или играет запись, место ведут они, а страница - верхом.
      */
     fun savePlace(eyes: Boolean) {
+        // Читалка уже другой книги (открыли следующую): место этой ушло на
+        // диск раньше, а пишется оно в открытую книгу - в чужую не писать.
+        if (state.current.value?.id != bk.id) return
         val page = readPlace()
         val s = state.stopOf(bk.id)
         stop = s
@@ -1441,6 +1453,17 @@ fun ReaderScreen(
         // Дочитал - предложить поговорить о книге. Раньше дочитанная книга
         // молча уходила на полку.
         val atEnd = shownEnd >= t.length * 0.97 && t.length > 0
+        // И следующую книгу серии - «Начнём читать следующую?», как в Литресе
+        // (06.12.2026): владелец про сына - «он любит очень читать сериями».
+        val next = remember(bk.id, atEnd, shelfLocal, shelfServer) {
+            if (!atEnd || onNextBook == null) return@remember null
+            val local = shelfLocal.associateBy { it.id }
+            val known = shelfServer.mapTo(HashSet()) { it.id }
+            val all = shelfServer.map { local[it.id] ?: it } + shelfLocal.filter { it.id !in known }
+            val me = all.firstOrNull { it.id == bk.id }?.takeIf { it.series != null } ?: bk
+            ru.zf.slushalka.library.SeriesNext.of(me, all) { progressOf(app, it, emptyMap()).done }
+                ?.takeIf { it.hasText || it.hasAudio }
+        }
         if (atEnd && !talkOffered && !recapOffer) {
             val drop = with(LocalDensity.current) { if (bars && selection == null) topBarPx.toDp() else 0.dp }
             Box(
@@ -1451,14 +1474,49 @@ fun ReaderScreen(
                     .padding(horizontal = maxOf(card.side, BAR_INSET) + 12.dp),
             ) {
                 BarCard(palette, Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
-                    Text("Дочитал. Поговорим о книге?", color = palette.fg, fontSize = 13.sp)
-                    Row {
-                        Spacer(Modifier.weight(1f))
+                    if (next != null) {
+                        Text("Дочитал. Дальше в серии:", color = palette.dim, fontSize = 13.sp)
+                        Text(
+                            shownTitle(next.title),
+                            color = palette.fg,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 10.dp, top = 2.dp),
+                        )
+                    } else {
+                        Text("Дочитал. Поговорим о книге?", color = palette.fg, fontSize = 13.sp)
+                    }
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
                         TextButton(onClick = { talkOffered = true }) { Text("Потом", color = palette.dim) }
                         TextButton(onClick = {
                             talkOffered = true
                             onTalk(t.length, true)
                         }) { Text("Поговорим", color = palette.fg) }
+                        if (next != null) {
+                            TextButton(onClick = {
+                                talkOffered = true
+                                // Место этой книги - на диск сейчас, пока она открыта, и она
+                                // прочитана: «дальше» - это и есть «дочитал», а последние
+                                // страницы (примечания) не листают - иначе книга так и висела
+                                // бы на 97% между «Читаю» и «Отложено».
+                                savePlace(eyes = true)
+                                state.setFinished(bk.id, true)
+                                if (state.stateOf(bk.id).kids && !state.stateOf(next.id).kids) state.setKids(next.id, true)
+                                onNextBook?.invoke(next)
+                            }) {
+                                Text(
+                                    if (next.hasText) "Читать дальше" else "Слушать дальше",
+                                    color = palette.fg,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
                 }
             }

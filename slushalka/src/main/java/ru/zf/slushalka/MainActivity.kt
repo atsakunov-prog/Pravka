@@ -422,7 +422,10 @@ class MainActivity : ComponentActivity() {
                     },
                 )
 
-                Screen.READER -> ReaderScreen(
+                // Своя читалка у каждой книги (06.12.2026): «Читать дальше» открывает
+                // следующую книгу серии прямо из читалки, и места, листание и
+                // журнал подходов прежней книги не переезжают в новую.
+                Screen.READER -> androidx.compose.runtime.key(current?.id) { ReaderScreen(
                     app = app,
                     onBack = { screen = afterReader() },
                     // «Назад» - туда, откуда пришёл (Л2): с полки - на полку, из плеера - в плеер.
@@ -445,7 +448,16 @@ class MainActivity : ComponentActivity() {
                         cardRequest = current?.id
                         screen = Screen.LIBRARY
                     },
-                )
+                    onNextBook = { next ->
+                        if (!next.onPhone && !app.shelf.online()) {
+                            state.say("Нет связи с библиотекой: следующая книга не скачана - её можно открыть, когда появится сеть")
+                        } else if (next.hasText) {
+                            readBook(next)
+                        } else {
+                            listenBook(next)
+                        }
+                    },
+                ) }
 
                 Screen.SETTINGS -> SettingsScreen(
                     app = app,

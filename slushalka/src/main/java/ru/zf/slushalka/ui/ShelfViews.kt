@@ -377,7 +377,17 @@ internal fun HeroCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 val at = maxOf(st.readAt, st.listenAt)
-                if (at > 0) {
+                val after = progress.after?.takeIf { !progress.started }
+                if (after != null) {
+                    // Следующая книга серии после дочитанной (06.12.2026).
+                    Text(
+                        "следующая в серии · после «${shownTitle(after)}»",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (at > 0) {
                     Text(
                         (if (reading) "читал " else "слушал ") + dayWord(at),
                         style = MaterialTheme.typography.labelSmall,

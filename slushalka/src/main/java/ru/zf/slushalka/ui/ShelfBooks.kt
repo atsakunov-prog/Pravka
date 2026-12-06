@@ -958,6 +958,8 @@ internal fun NowList(
                     Spacer(Modifier.height(4.dp))
                     val pct = "${(p.share * 100).toInt().coerceAtLeast(1)}%"
                     val line = when {
+                        // Следующая книга серии после дочитанной (06.12.2026).
+                        p.after != null && !p.started -> "следующая в серии"
                         !reading && b.hasAudio && b.totalMs > 0 ->
                             pct + " · осталось " + formatLeft((b.totalMs - st.absMs).coerceAtLeast(0), st.speed.takeIf { it > 0 } ?: 1f)
                         p.touchedAt > 0 -> pct + " · " + dayWord(p.touchedAt)

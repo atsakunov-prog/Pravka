@@ -300,7 +300,11 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     ≥ 2 мин за 10 дней или открыта за двое суток; порядок `Progress.nowOrder` —
     минуты с весом 0,5 за сутки давности (`stats/Recent.kt`, журнал всех
     устройств), первое место днём — своя книга, с 21:00 до 5 — «Читаю детям»,
-    с 06.12.2026; отложенное — `Progress.later`, `BookState.shelvedAt`), ряды
+    с 06.12.2026; следующая книга серии после дочитанной — `Progress.withSeries`
+    + `library/SeriesNext.kt`, поле `Progress.after`, в конце книги — «Читать
+    дальше» (`onNextBook` в `ReaderScreen`, читалка на книгу —
+    `key(current?.id)` в `MainActivity`); отложенное — `Progress.later`,
+    `BookState.shelvedAt`), ряды
     «Новое», «Серии» стопками, категории сервера, «Прочитано», страницы за
     «все» стопкой `stack` (`PAGE_*`, `ser:`/`cat:`), поиск лупой
     (`SearchResults` + Флибуста `onCatalogSearch`), строка связи `ServerLine`,
