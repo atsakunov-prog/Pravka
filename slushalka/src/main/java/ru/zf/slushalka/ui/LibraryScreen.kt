@@ -82,6 +82,8 @@ import ru.zf.slushalka.data.Settings
 import ru.zf.slushalka.library.Book
 import ru.zf.slushalka.library.groupShelf
 import ru.zf.slushalka.library.matchesShelfQuery
+import ru.zf.slushalka.stats.BookTime
+import ru.zf.slushalka.stats.Recent
 import ru.zf.slushalka.text.BookMeta
 
 /**
@@ -137,6 +139,8 @@ fun LibraryScreen(
     val busy by state.busy.collectAsState()
     val notice by state.notice.collectAsState()
     val rev by state.positionsRev.collectAsState()
+    // Журнал подходов: «Читаю» идёт по времени чтения (06.12.2026).
+    val journalRev by app.journal.rev.collectAsState()
     val prefs by state.prefs.collectAsState()
     val update by app.updater.status.collectAsState()
     val addedDates by app.added.dates.collectAsState()
@@ -260,8 +264,9 @@ fun LibraryScreen(
 
     // ------------------------------------------------------------ что где
     val allBooks: List<Book> = remember(entries) { entries.map { it.book } }
-    val progress = remember(allBooks, rev) { allBooks.associate { it.id to progressOf(app, it) } }
-    fun pr(book: Book) = progress[book.id] ?: progressOf(app, book)
+    val recent = remember(rev, journalRev) { app.journal.recent() }
+    val progress = remember(allBooks, rev, recent) { allBooks.associate { it.id to progressOf(app, it, recent) } }
+    fun pr(book: Book) = progress[book.id] ?: progressOf(app, book, recent)
 
     // Своя полка устройства (П7): у Бори - детское и подростковое; фильтр, а не замок.
     val onlyKeys = remember(prefs.shelfOnly) {
@@ -276,7 +281,7 @@ fun LibraryScreen(
     val order = shelfOrder(prefs.shelfSort, progress, ::seriesOf, ::surnameOf, ::addedOf)
     val byAdded = shelfOrder(Settings.SORT_ADDED, progress, ::seriesOf, ::surnameOf, ::addedOf)
 
-    val nowBooks = remember(base, progress) { base.filter { pr(it).now }.sortedByDescending { pr(it).touchedAt } }
+    val nowBooks = remember(base, progress) { base.filter { pr(it).now }.sortedWith(compareBy(Progress.NowOrder, ::pr)) }
     val laterBooks = remember(base, progress) { base.filter { pr(it).later }.sortedByDescending { pr(it).touchedAt } }
     val newBooks = remember(base, progress, addedDates) {
         base.filter { !pr(it).started && !pr(it).done }.sortedWith(byAdded)
@@ -345,7 +350,7 @@ fun LibraryScreen(
             if (canListen(book)) add(Quick(Glyphs.Headphones, "Слушать") { listen(book) })
             when {
                 p.now -> add(Quick(Glyphs.Bedtime, "Отложить") { state.setShelved(book.id, true) })
-                p.later -> add(Quick(Glyphs.History, "Вернуть в «Читаю сейчас»") { state.setShelved(book.id, false) })
+                p.later -> add(Quick(Glyphs.History, "Вернуть в «Читаю сейчас»") { state.returnToNow(book.id) })
             }
             if (p.done) add(Quick(Icons.Default.Close, "Снять «прочитано»") { state.setFinished(book.id, false) })
             else add(Quick(Icons.Default.Check, "Прочитано") { state.setFinished(book.id, true) })
@@ -717,8 +722,8 @@ fun LibraryScreen(
 
                 eink -> EinkHome(
                     app = app,
-                    hero = nowBooks.firstOrNull(),
-                    heroProgress = nowBooks.firstOrNull()?.let(::pr),
+                    heroes = nowBooks,
+                    progress = ::pr,
                     canListen = ::canListen,
                     canRead = ::canRead,
                     onCard = { menuFor = entry(it) },
@@ -945,7 +950,7 @@ fun LibraryScreen(
             },
             onShelve = when {
                 p.now -> { { state.setShelved(book.id, true) } }
-                p.later -> { { state.setShelved(book.id, false) } }
+                p.later -> { { state.returnToNow(book.id) } }
                 else -> null
             },
             onFinished = { on -> state.setFinished(book.id, on) },
@@ -1061,12 +1066,18 @@ private fun EinkShelf(
  * Полка на электронной бумаге - стопка Б страницами: книга, которую читаешь,
  * вкладки (Читаю, Все, Новые, Прочитано, Отложено, Серии, категории), своя
  * полка устройства чипом и сетка без прокрутки.
+ *
+ * Сверху - книги «Читаю сейчас» по одной, стрелками влево-вправо (06.12.2026):
+ * карточка была одна, и наверху стояла книга, которую читают детям, а своя
+ * лежала во вкладке «Читаю» - за ней приходилось лезть каждый раз. Стрелки,
+ * а не лента: e-ink прокрутку рисует шлейфом, а кнопка перерисовывает
+ * карточку одним кадром.
  */
 @Composable
 private fun EinkHome(
     app: SlushalkaApp,
-    hero: Book?,
-    heroProgress: Progress?,
+    heroes: List<Book>,
+    progress: (Book) -> Progress,
     canListen: (Book) -> Boolean,
     canRead: (Book) -> Boolean,
     onCard: (Book) -> Unit,
@@ -1083,12 +1094,28 @@ private fun EinkHome(
     cellView: @Composable (ShelfCell, Modifier) -> Unit,
     updates: @Composable () -> Unit,
 ) {
+    // Какую книгу листнули - по ключу, а не по номеру: порядок «Читаю» идёт по
+    // времени чтения и может смениться, пока полка открыта.
+    var heroId by remember { mutableStateOf<String?>(null) }
+    val hero = heroes.firstOrNull { it.id == heroId } ?: heroes.firstOrNull()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         updates()
-        if (hero != null && heroProgress != null) {
-            Spacer(Modifier.height(8.dp))
+        if (hero != null) {
+            if (heroes.size > 1) {
+                val at = heroes.indexOf(hero)
+                // По кругу: с последней вправо - снова первая, одной кнопкой обойти все.
+                fun step(d: Int) { heroId = heroes[(at + d + heroes.size) % heroes.size].id }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Читаю сейчас", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { step(-1) }) { Icon(Glyphs.ChevronLeft, contentDescription = "Предыдущая книга") }
+                    Text("${at + 1} из ${heroes.size}", style = MaterialTheme.typography.labelLarge)
+                    IconButton(onClick = { step(1) }) { Icon(Glyphs.ChevronRight, contentDescription = "Следующая книга") }
+                }
+            } else {
+                Spacer(Modifier.height(8.dp))
+            }
             HeroCard(
-                app, hero, heroProgress, eink = true,
+                app, hero, progress(hero), eink = true,
                 canListen = canListen(hero), canRead = canRead(hero),
                 onCard = { onCard(hero) }, onRead = { onRead(hero) }, onListen = { onListen(hero) }, onRemind = null,
             )
@@ -1366,24 +1393,41 @@ internal data class Progress(
     val canRemind: Boolean,
     /** Отложена рукой и с тех пор не тронута (П2). */
     val shelved: Boolean = false,
+    /** Сколько на самом деле читали и слушали недавно, со всех своих устройств. */
+    val time: BookTime = BookTime(),
 ) {
     /**
-     * В «Читаю сейчас»: начата, не отложена и тронута за последние 30 дней.
-     * Начатая и брошенная месяц назад уходит в «Отложено» сама - иначе «В
-     * процессе» превращается в кладбище (на Pixel - 41 место, многие на минуту).
+     * В «Читаю сейчас»: начата, не отложена, и её правда читали или слушали
+     * за последние 30 дней - хоть пару минут - или открывали в эти двое суток.
+     * До 06.12.2026 хватало любого касания места за месяц: открытая на минуту
+     * книга висела в «Читаю» месяц, и переезд папок «трогал» сразу десяток.
+     * Брошенная уходит в «Отложено» сама - иначе «В процессе» превращается в
+     * кладбище (на Pixel - 41 место, многие на минуту).
      */
     val now: Boolean
-        get() = started && !shelved && touchedAt > System.currentTimeMillis() - STALE_MS
+        get() = started && !shelved && (
+            time.month >= Recent.GLANCE_MS ||
+                touchedAt > System.currentTimeMillis() - Recent.TWO_DAYS
+            )
 
-    /** «Отложено»: начата, но отложена рукой или не тронута месяц. */
+    /** «Отложено»: начата, но отложена рукой или месяц не читалась. */
     val later: Boolean get() = started && !now
 
     companion object {
-        const val STALE_MS = 30L * 24 * 3600_000
+        /**
+         * Порядок «Читаю сейчас» (06.12.2026, владелец: «показывать те книги, в
+         * которых я проводил больше всего времени за последние пару дней»):
+         * сверху - где больше всего времени за двое суток (меньше двух минут -
+         * заглянул, не в счёт); дальше - по времени за месяц, где давнее весит
+         * меньше; открытые и не читанные - в конце, свежие раньше.
+         */
+        val NowOrder: Comparator<Progress> = compareByDescending<Progress> {
+            it.time.twoDays.takeIf { t -> t >= Recent.GLANCE_MS } ?: 0L
+        }.thenByDescending { it.time.faded }.thenByDescending { it.touchedAt }
     }
 }
 
-internal fun progressOf(app: SlushalkaApp, book: Book): Progress {
+internal fun progressOf(app: SlushalkaApp, book: Book, recent: Map<String, BookTime>? = null): Progress {
     val st = app.state.stateOf(book.id)
     val share = when {
         book.hasAudio && book.totalMs > 0 -> (st.absMs.toFloat() / book.totalMs).coerceIn(0f, 1f)
@@ -1400,6 +1444,7 @@ internal fun progressOf(app: SlushalkaApp, book: Book): Progress {
         touchedAt = st.updatedAt,
         canRemind = book.hasText && (st.absMs > 5 * 60_000 || st.readChar > 3 * Settings.PAGE_CHARS),
         shelved = st.shelved,
+        time = (recent ?: app.journal.recent())[book.id] ?: BookTime(),
     )
 }
 

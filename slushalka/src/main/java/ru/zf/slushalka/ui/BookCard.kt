@@ -391,7 +391,7 @@ internal fun BookCard(
                 onTalk?.let { Action(Glyphs.Forum, "Поговорить о книге", "темы от Claude, как после книжного клуба", it) },
                 series?.let { s -> Action(Glyphs.LibraryBooks, "Вся серия", "«${s.name}» на полке по номерам") { onSeries(s.name) } },
                 onShelve?.let {
-                    if (progress.later) Action(Glyphs.History, "Вернуть в «Читаю сейчас»", "снова наверху полки", it)
+                    if (progress.later) Action(Glyphs.History, "Вернуть в «Читаю сейчас»", "без чтения уйдёт снова через пару дней", it)
                     else Action(Glyphs.Bedtime, "Отложить", "уйдёт из «Читаю сейчас», вернётся, когда откроешь", it)
                 },
                 if (progress.done) Action(Icons.Default.Close, "Снять «прочитано»", "книга снова считается начатой или новой") { onFinished(false) }

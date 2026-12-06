@@ -366,6 +366,10 @@ class Journal(context: Context) {
     fun spentOn(bookId: String, kids: Boolean, mode: Mode): Long =
         everywhere().filter { it.bookId == bookId && it.kids == kids && it.mode == mode }.sumOf { it.activeMs }
 
+    /** Недавнее время каждой книги со всех своих устройств - для «Читаю сейчас». */
+    @Synchronized
+    fun recent(now: Long = System.currentTimeMillis()): Map<String, BookTime> = Recent.of(everywhere(), now)
+
     /** Сколько времени у книги в своём журнале - для вопроса «перенести?». */
     @Synchronized
     fun activeOf(bookId: String, kids: Boolean): Long =

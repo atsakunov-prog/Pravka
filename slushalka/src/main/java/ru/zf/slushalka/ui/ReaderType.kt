@@ -271,12 +271,14 @@ fun smallCapsHead(text: String, words: Int = 3): Pair<String, Int> {
 
 
 /**
- * Закладка «остановился здесь» поверх абзаца (06.12.2026, владелец: «красным
- * курсором, а наверху такой маленький шарик… как воздушный шар, немножко
- * вытянутый наверх»). Черта перед словом на высоту букв, над ней ниточка с
- * узелком и шарик. Рисуется поверх набора, в разбивку на страницы не входит:
- * строки от неё не сдвигаются. Модификатор ставится ближе всего к тексту,
- * после отступов, - тогда координаты раскладки совпадают с рисунком.
+ * Закладка «остановился здесь» поверх абзаца (06.12.2026). Красная черта-курсор
+ * перед словом на высоту букв, и сразу над ней - капля, вытянутая вверх, одним
+ * куском с чертой. Сначала был шарик на ниточке с узелком и бликом - владелец:
+ * «слишком буквально… не надо, чтобы это выглядело как шарик, а просто как
+ * форма… без завязочки, без тени, без всего. Обычный красный маркер».
+ * Рисуется поверх набора, в разбивку на страницы не входит: строки от неё не
+ * сдвигаются. Модификатор ставится ближе всего к тексту, после отступов, -
+ * тогда координаты раскладки совпадают с рисунком.
  */
 internal fun Modifier.stopMark(
     ink: TextInk,
@@ -290,7 +292,7 @@ internal fun Modifier.stopMark(
         Modifier.drawWithContent {
             drawContent()
             val l = layout() ?: return@drawWithContent
-            drawStopMark(l, at - start, ink.stopColor, ink.stopShine)
+            drawStopMark(l, at - start, ink.stopColor)
         },
     )
 }
@@ -299,7 +301,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStopMark(
     l: androidx.compose.ui.text.TextLayoutResult,
     index: Int,
     color: androidx.compose.ui.graphics.Color,
-    shine: Boolean,
 ) {
     val n = l.layoutInput.text.length
     if (n == 0) return
@@ -315,44 +316,24 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStopMark(
     val bottom = base + em * 0.22f
     val w = 2.2.dp.toPx()
     drawRect(color, androidx.compose.ui.geometry.Offset(cx - w / 2, top), androidx.compose.ui.geometry.Size(w, bottom - top))
-    // Ниточка и узелок. Весь шарик со ниточкой - в полторы строки над чертой: он
-    // заходит только на хвосты букв строки выше, сами буквы остаются видны.
-    val thread = top - 2.6.dp.toPx()
-    val tw = 1.dp.toPx()
-    drawRect(color, androidx.compose.ui.geometry.Offset(cx - tw / 2, thread), androidx.compose.ui.geometry.Size(tw, top - thread))
-    val k = 1.6.dp.toPx()
+    // Капля над чертой: круглый верх, книзу сужается в саму черту - один знак,
+    // без зазора, узелка и блика. Над строкой она заходит только на хвосты букв
+    // строки выше, сами буквы остаются видны.
+    val hw = 7.4.dp.toPx()
+    val hh = 9.4.dp.toPx()
+    val hBottom = top + 0.6.dp.toPx()
+    val hTop = hBottom - hh
     drawPath(
         androidx.compose.ui.graphics.Path().apply {
-            moveTo(cx - k, thread)
-            lineTo(cx + k, thread)
-            lineTo(cx, thread - 2.2.dp.toPx())
+            moveTo(cx - w / 2, hBottom)
+            cubicTo(cx - w / 2 - hw * 0.06f, hBottom - hh * 0.22f, cx - hw * 0.5f, hTop + hh * 0.70f, cx - hw * 0.5f, hTop + hh * 0.42f)
+            cubicTo(cx - hw * 0.5f, hTop + hh * 0.16f, cx - hw * 0.27f, hTop, cx, hTop)
+            cubicTo(cx + hw * 0.27f, hTop, cx + hw * 0.5f, hTop + hh * 0.16f, cx + hw * 0.5f, hTop + hh * 0.42f)
+            cubicTo(cx + hw * 0.5f, hTop + hh * 0.70f, cx + w / 2 + hw * 0.06f, hBottom - hh * 0.22f, cx + w / 2, hBottom)
             close()
         },
         color,
     )
-    // Шар: круглый верх, к узелку сужается - вытянут вверх.
-    val bw = 8.4.dp.toPx()
-    val bh = 10.6.dp.toPx()
-    val bBottom = thread - 1.dp.toPx()
-    val bTop = bBottom - bh
-    drawPath(
-        androidx.compose.ui.graphics.Path().apply {
-            moveTo(cx, bBottom)
-            cubicTo(cx - bw * 0.30f, bBottom, cx - bw * 0.5f, bTop + bh * 0.64f, cx - bw * 0.5f, bTop + bh * 0.42f)
-            cubicTo(cx - bw * 0.5f, bTop + bh * 0.16f, cx - bw * 0.27f, bTop, cx, bTop)
-            cubicTo(cx + bw * 0.27f, bTop, cx + bw * 0.5f, bTop + bh * 0.16f, cx + bw * 0.5f, bTop + bh * 0.42f)
-            cubicTo(cx + bw * 0.5f, bTop + bh * 0.64f, cx + bw * 0.30f, bBottom, cx, bBottom)
-            close()
-        },
-        color,
-    )
-    if (shine) {
-        drawOval(
-            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f),
-            androidx.compose.ui.geometry.Offset(cx - bw * 0.30f, bTop + bh * 0.14f),
-            androidx.compose.ui.geometry.Size(bw * 0.22f, bh * 0.30f),
-        )
-    }
 }
 
 /**

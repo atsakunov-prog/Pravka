@@ -503,7 +503,7 @@ fun ReaderScreen(
         }
     }
 
-    // Закладка «остановился здесь» (06.12.2026): красный курсор с шариком перед
+    // Закладка «остановился здесь» (06.12.2026): красный курсор с каплей перед
     // словом. Правда о ней - в хранилище мест (голос, дочитавший дальше неё, и
     // другое устройство снимают её там); здесь - то, что нарисовано.
     var stop by remember(bk.id) { mutableStateOf(state.stopOf(bk.id)) }
@@ -809,7 +809,6 @@ fun ReaderScreen(
         stop = stop,
         // Красный, как курсор; на электронной бумаге цвета нет - краской текста.
         stopColor = if (eink) palette.fg else androidx.compose.ui.graphics.Color(0xFFD7372D),
-        stopShine = !eink,
     )
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
@@ -1991,7 +1990,7 @@ private fun ColumnScope.SelectionBar(
     // первой: она про то, где ты в книге, остальные - про сам кусок.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         BarAction(
-            Glyphs.Balloon,
+            Glyphs.StopMark,
             // «Тут остановился» не влезал: «остановился» шире кнопки на телефоне.
             if (stopHere) "Снять закладку" else "Отсюда продолжу",
             palette,

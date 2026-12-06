@@ -48,15 +48,27 @@ class SelectionTest {
 
 /** Режим e-ink подменяет вид, а не настройки: выключил - всё прежнее. */
 class EinkViewTest {
+    // С 16.11.2026 readerView подменяет на e-ink только то, без чего бумага
+    // мерцает или буквы мылятся; плоский лист, крупный кегль и белую бумагу
+    // ставит разовый набор устройства (Settings.setReaderDevice), и дальше что
+    // выбрано в «Виде» - то и на экране. Тест до 06.12.2026 ждал старой подмены.
     @Test
-    fun `e-ink - страницами, плоско, крупнее, без неровностей, а без режима - как было`() {
-        val p = ru.zf.slushalka.data.Settings.Prefs(readerSize = 19, readerPaged = false, readerImperfect = true)
+    fun `e-ink - страницами, без загиба и порчи букв, а выбранное в Виде остаётся`() {
+        val p = ru.zf.slushalka.data.Settings.Prefs(
+            readerSize = 22, readerPaged = false, readerImperfect = true, readerGrain = true,
+            readerBleed = true, readerPageStyle = ru.zf.slushalka.data.Settings.PAGE_PAPER, readerTheme = ru.zf.slushalka.data.Settings.THEME_EINK,
+        )
         assertEquals(p, p.readerView())
         val e = p.copy(readerDevice = ru.zf.slushalka.data.Settings.DEVICE_EINK_LOW).readerView()
         assertEquals(true, e.readerPaged)
-        assertEquals(ru.zf.slushalka.data.Settings.PAGE_FLAT, e.readerPageStyle)
-        assertEquals(19 + ru.zf.slushalka.data.Settings.EINK_SIZE_BOOST, e.readerSize)
+        assertEquals(ru.zf.slushalka.data.Settings.BOOK_TURN_FADE, e.readerBookTurn)
         assertEquals(false, e.readerImperfect)
+        assertEquals(false, e.readerGrain)
+        assertEquals(false, e.readerBleed)
+        // Выбранное рукой не подменяется.
+        assertEquals(ru.zf.slushalka.data.Settings.PAGE_PAPER, e.readerPageStyle)
+        assertEquals(22, e.readerSize)
         assertEquals(ru.zf.slushalka.data.Settings.THEME_EINK, e.readerTheme)
+        assertEquals(true, p.copy(readerDevice = ru.zf.slushalka.data.Settings.DEVICE_EINK_HIGH).readerView().readerPaged)
     }
 }

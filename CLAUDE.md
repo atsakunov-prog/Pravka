@@ -296,13 +296,17 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     (обновление, о приложении). Плеер и читалка зовут одно одинаково:
     «Содержание», «Напомнить», «Справочник».
   - `ui/` — экраны: библиотека (`LibraryScreen.kt`, с 29.11.2026 —
-    **витрина**: «Читаю сейчас» (`Progress.now`: начата, не отложена, тронута за
-    30 дней; отложенное — `Progress.later`, `BookState.shelvedAt`), ряды
+    **витрина**: «Читаю сейчас» (`Progress.now`: начата, не отложена, читалась
+    ≥ 2 мин за 30 дней или открыта за двое суток; порядок `Progress.NowOrder` —
+    минуты за двое суток, потом убывающие за месяц, `stats/Recent.kt` по
+    журналу всех устройств, с 06.12.2026; отложенное — `Progress.later`,
+    `BookState.shelvedAt`), ряды
     «Новое», «Серии» стопками, категории сервера, «Прочитано», страницы за
     «все» стопкой `stack` (`PAGE_*`, `ser:`/`cat:`), поиск лупой
     (`SearchResults` + Флибуста `onCatalogSearch`), строка связи `ServerLine`,
     быстрое меню `QuickSheet`, своя полка устройства `Prefs.shelfOnly*`; на
-    e-ink — `EinkHome` + `PagedShelf` страницами; куски — `ShelfViews.kt`:
+    e-ink — `EinkHome` (карточка «Читаю» стрелками по всем книгам) +
+    `PagedShelf` страницами; куски — `ShelfViews.kt`:
     `CleanCover`, `ShelfTile`, `ShelfRow`, `StackTile`, `HeroCard`, `NowMini`;
     мини-плеер — `MiniPlayer.kt`, внизу полки и карточки; вечер 29.11 —
     «Читаю» списком `NowList`, книги объёмом `BookBody` (срез страниц по

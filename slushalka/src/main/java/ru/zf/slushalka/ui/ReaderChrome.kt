@@ -322,11 +322,9 @@ data class TextInk(
     val noteColor: Color = Color.Transparent,
     /** Подчёркивать пометки - на e-ink, где цветной маркер выходит бледно-серым. */
     val underlineNotes: Boolean = false,
-    /** Закладка «остановился здесь»: знак слова, перед которым красный курсор с шариком. */
+    /** Закладка «остановился здесь»: знак слова, перед которым красный курсор с каплей. */
     val stop: Int? = null,
     val stopColor: Color = Color.Transparent,
-    /** Блик на шарике - на цветном экране; на электронной бумаге он рассыпается в точки. */
-    val stopShine: Boolean = true,
 )
 
 /**
