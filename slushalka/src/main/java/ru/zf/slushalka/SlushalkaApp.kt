@@ -50,6 +50,7 @@ class SlushalkaApp : Application() {
     lateinit var sync: PositionSync; private set
     lateinit var cloud: ru.zf.slushalka.data.Cloud; private set
     lateinit var cloudBooks: ru.zf.slushalka.data.CloudBooks; private set
+    lateinit var seriesFetch: ru.zf.slushalka.data.SeriesFetch; private set
     /** Библиотека на домашнем сервере: оглавление `index.json` и обложки. */
     lateinit var server: ru.zf.slushalka.data.ServerLibrary; private set
     lateinit var markup: Markup; private set
@@ -134,6 +135,7 @@ class SlushalkaApp : Application() {
         razbor.onWant = { shelf.pumpUploads() }
         state = AppState(this)
         cloudBooks = ru.zf.slushalka.data.CloudBooks(this)
+        seriesFetch = ru.zf.slushalka.data.SeriesFetch(this)
         catalog = CatalogState(this)
         readAloud = ReadAloud(this)
         retelling = ru.zf.slushalka.player.Retelling(this)

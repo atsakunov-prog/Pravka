@@ -303,7 +303,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     с 06.12.2026; следующая книга серии после дочитанной — `Progress.withSeries`
     + `library/SeriesNext.kt`, поле `Progress.after`, в конце книги — «Читать
     дальше» (`onNextBook` в `ReaderScreen`, читалка на книгу —
-    `key(current?.id)` в `MainActivity`); отложенное — `Progress.later`,
+    `key(current?.id)` в `MainActivity`), остальное из серии — на устройство
+    в фоне (`data/SeriesFetch.kt`, `SeriesNext.rest`, тихая закачка
+    `CloudBooks` с `quiet`); отложенное — `Progress.later`,
     `BookState.shelvedAt`), ряды
     «Новое», «Серии» стопками, категории сервера, «Прочитано», страницы за
     «все» стопкой `stack` (`PAGE_*`, `ser:`/`cat:`), поиск лупой

@@ -442,10 +442,11 @@ class AppState(private val app: SlushalkaApp) {
     }
 
     /** То же, но дождаться: каталог после скачивания хочет знать, появилась ли книга. */
-    suspend fun rescanNow() {
+    /** [quiet] - после фоновой закачки серии: без строки «Читаю папку…» поверх читалки. */
+    suspend fun rescanNow(quiet: Boolean = false) {
         val tree = treeUri() ?: return
         val trees = prefs.value.libraryUris
-        _busy.value = "Читаю папку…"
+        if (!quiet) _busy.value = "Читаю папку…"
         val known = raw.associateBy { it.phoneKey }
         // Переименованная папка - книга под новым путём: её длительности ищутся по прежнему.
         val knownFiles = raw.flatMap { it.files }.filter { it.durationMs > 0 }.associateBy { it.relPath to it.size }
@@ -486,7 +487,7 @@ class AppState(private val app: SlushalkaApp) {
         rootName = null
         rootName()
         readopt()
-        _busy.value = null
+        if (!quiet) _busy.value = null
         // Полка поменялась - сверка узнает об этом (не чаще раза в десять минут).
         if (shelfSignature(merged) != before) app.shelf.changed()
         // Открытая книга сменилась на полке - докачала звук, взята текстом.
@@ -664,6 +665,8 @@ class AppState(private val app: SlushalkaApp) {
             }
             offerRecapIfDue(ready)
             loadText(ready)
+            // Книга серии - остальные её книги тихо лягут на устройство (SeriesFetch).
+            app.seriesFetch.opened(ready)
             // Открытая книга - теперь последняя: виджет показывает её.
             ru.zf.slushalka.widget.ContinueWidget.refresh(app)
         }

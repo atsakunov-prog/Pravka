@@ -4,6 +4,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -37,6 +38,8 @@ class CloudBooks(private val app: SlushalkaApp) {
         val file: String = "",
         val error: String? = null,
         val finished: Boolean = false,
+        /** Фоновая ([SeriesFetch]): ошибку на полку не выносит и уступает закачке руками. */
+        val quiet: Boolean = false,
     ) {
         val share: Float get() = if (totalBytes > 0) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
     }
@@ -66,8 +69,8 @@ class CloudBooks(private val app: SlushalkaApp) {
      * докачивается в её собственную папку, и метка «звук на сервере» ей
      * больше не нужна.
      */
-    fun download(name: String, booksDir: String = Cloud.BOOKS_DIR, into: Book? = null) {
-        fetch(name, into) { tree, bookDir ->
+    fun download(name: String, booksDir: String = Cloud.BOOKS_DIR, into: Book? = null, quiet: Boolean = false): Job? =
+        fetch(name, into, quiet) { tree, bookDir ->
             val files = walkCloud("$booksDir/$name", "")
             Plan(files.map { (rel, size) -> Pull("$booksDir/$name/$rel", rel, size) }) {
                 // Звук теперь свой: метка «на сервере» только сбила бы сканер с толку.
@@ -78,7 +81,6 @@ class CloudBooks(private val app: SlushalkaApp) {
                 }
             }
         }
-    }
 
     /**
      * Взять книгу из библиотеки только текстом: на полку ложится её папка с
@@ -88,9 +90,9 @@ class CloudBooks(private val app: SlushalkaApp) {
      * папка на сервере и аудио с длительностями: полка соберёт книгу и без
      * сети.
      */
-    fun downloadText(index: ServerLibrary.Index, book: ServerLibrary.ServerBook) {
+    fun downloadText(index: ServerLibrary.Index, book: ServerLibrary.ServerBook, quiet: Boolean = false): Job? {
         val dir = index.dirOf(book)
-        fetch(book.folder, into = null) { tree, bookDir ->
+        return fetch(book.folder, into = null, quiet = quiet) { tree, bookDir ->
             // Обложка - отдельно: её размера оглавление не знает, качается всегда.
             val files = book.textKit.map { Pull("$dir/${it.path}", it.path, it.size) } +
                 listOfNotNull(book.cover?.let { Pull("$dir/$it", it, 0L) })
@@ -124,11 +126,24 @@ class CloudBooks(private val app: SlushalkaApp) {
      * Общая часть скачивания: папка книги на полке, файлы по одному с долей
      * переданного, докачка по размеру, перечитывание полки в конце.
      */
-    private fun fetch(name: String, into: Book?, plan: suspend (tree: Uri, bookDir: String) -> Plan) {
-        if (busy) return
-        val tree = (if (into?.onPhone == true) app.state.treeOf(into) else app.state.treeUri()) ?: return
-        job = app.scope.launch {
-            var t = Transfer(name, upload = false)
+    private fun fetch(
+        name: String,
+        into: Book?,
+        quiet: Boolean = false,
+        plan: suspend (tree: Uri, bookDir: String) -> Plan,
+    ): Job? {
+        if (busy) {
+            // Фоновая закачка серии уступает той, что попросили руками: SeriesFetch вернётся к ней потом.
+            if (quiet || _transfer.value?.quiet != true) return null
+            val old = job
+            return app.scope.launch {
+                old?.cancelAndJoin()
+                fetch(name, into, false, plan)?.join()
+            }
+        }
+        val tree = (if (into?.onPhone == true) app.state.treeOf(into) else app.state.treeUri()) ?: return null
+        val started = app.scope.launch {
+            var t = Transfer(name, upload = false, quiet = quiet)
             _transfer.value = t
             runCatching {
                 val bookDir = if (into?.onPhone == true) into.folderDocId else {
@@ -186,12 +201,15 @@ class CloudBooks(private val app: SlushalkaApp) {
                 }
                 p.after()
             }.onFailure { e ->
-                _transfer.value = t.copy(error = e.message ?: "Не вышло", finished = true)
+                // Фоновая молчит: не её просили, а уступленная закачке руками - тем более.
+                _transfer.value = if (quiet) null else t.copy(error = e.message ?: "Не вышло", finished = true)
                 return@launch
             }
             _transfer.value = t.copy(finished = true, file = "")
-            app.state.rescanNow()
+            app.state.rescanNow(quiet = quiet)
         }
+        job = started
+        return started
     }
 
     /**

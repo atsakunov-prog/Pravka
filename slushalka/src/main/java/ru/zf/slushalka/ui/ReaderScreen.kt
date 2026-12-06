@@ -393,6 +393,8 @@ fun ReaderScreen(
     // поднимет модель в память, тогда первое слово - через секунду-две, а не 20.
     LaunchedEffect(book?.id) {
         if (book?.hasAudio == false) app.readAloud.warmServer()
+        // Читалка открыта и после перезапуска, без open(): серия догружается и отсюда.
+        book?.let { app.seriesFetch.opened(it) }
     }
 
     val t = text

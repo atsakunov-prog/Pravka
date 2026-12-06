@@ -32,4 +32,20 @@ object SeriesNext {
             .filterNot(done)
             .minWithOrNull(compareBy<Book>({ BookMeta.order(it.seriesNum) }, { it.title }))
     }
+
+    /**
+     * Что из серии [book] положить на устройство заранее: остальные её книги
+     * среди [books], ещё не дочитанные ([done]), - сначала идущие после неё по
+     * номеру, потом пропущенные до неё, книги без номера - в самом конце.
+     */
+    fun rest(book: Book, books: List<Book>, done: (Book) -> Boolean): List<Book> {
+        val k = key(book) ?: return emptyList()
+        val n = BookMeta.order(book.seriesNum)
+        val others = books.filter { it.id != book.id && key(it) == k }.distinctBy { it.id }.filterNot(done)
+        val numbered = others.filter { BookMeta.order(it.seriesNum) != Double.MAX_VALUE }
+            .sortedWith(compareBy<Book>({ BookMeta.order(it.seriesNum) }, { it.title }))
+        val loose = others.filter { BookMeta.order(it.seriesNum) == Double.MAX_VALUE }.sortedBy { it.title }
+        val (after, before) = numbered.partition { BookMeta.order(it.seriesNum) > n }
+        return after + before + loose
+    }
 }

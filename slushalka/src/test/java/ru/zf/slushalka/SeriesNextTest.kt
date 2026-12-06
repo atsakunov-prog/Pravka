@@ -31,6 +31,15 @@ class SeriesNextTest {
     private val library = listOf(six, four, other, three, extra, two, one, lone)
 
     @Test
+    fun restGoesAheadFirstThenBackThenUnnumbered() {
+        // На устройство заранее: после третьей - четвёртая и шестая, потом пропущенная первая, книга без номера - в конце.
+        assertEquals(listOf(four, six, one, extra), SeriesNext.rest(three, library) { it == two })
+        // Без номера у самой книги - вся серия по порядку.
+        assertEquals(listOf(one, two, three, four, six), SeriesNext.rest(extra, library) { false })
+        assertEquals(emptyList<Book>(), SeriesNext.rest(lone, library) { false })
+    }
+
+    @Test
     fun nextIsTheFollowingNumber() {
         assertEquals(four, SeriesNext.of(three, library) { false })
         assertEquals(two, SeriesNext.of(one, library) { false })
