@@ -41,6 +41,22 @@ class ServerLibraryTest {
     """.trimIndent()
 
     @Test
+    fun textCharsOfMainText() {
+        // Знаки берутся у того текста, что откроет читалка (fb2 раньше epub), а не у первого в списке.
+        val idx = ServerLibrary.parse(
+            """{"books_dir": "Книги", "books": [
+                 {"folder": "С картинками", "author": "", "title": "С картинками",
+                  "text": [{"path": "a.epub", "size": 900, "chars": 1000},
+                           {"path": "a.fb2", "size": 34000000, "chars": 377252}]},
+                 {"folder": "Старое оглавление", "author": "", "title": "Старое",
+                  "text": [{"path": "b.fb2", "size": 2500}]}]}""",
+        )
+        assertEquals(377252L, idx.books[0].textChars)
+        assertEquals(34000000L, idx.books[0].textBytes)
+        assertEquals(0L, idx.books[1].textChars)
+    }
+
+    @Test
     fun categoryAndTagsFromIndex() {
         val idx = ServerLibrary.parse(
             """{"books_dir": "Книги", "books": [

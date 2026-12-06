@@ -574,10 +574,15 @@ private fun ReadTimeBlock(
             }.getOrNull()
         }
     }
-    // Знаков в тексте: читалка знает точно, иначе прикидка по размеру файла
-    // на сервере (fb2 - около 2,5 байта на знак, epub сжат - около 0,9).
+    // Знаков в тексте: читалка знает точно; книгу не открывали - число из оглавления
+    // сервера (06.12.2026: прикидка по размеру файла дала иллюстрированной детской
+    // книге 156 часов вместо четырёх - картинки fb2 лежат внутри файла). Старое
+    // оглавление без знаков - прикидка по размеру (fb2 около 2,5 байта на знак, epub ~0,9).
+    val serverChars = server?.textChars ?: 0L
+    val guessed = st.textChars <= 0 && serverChars <= 0L
     val chars: Long? = when {
         st.textChars > 0 -> st.textChars.toLong()
+        serverChars > 0L -> serverChars
         (server?.textBytes ?: 0L) > 0L -> {
             val epub = server?.mainText?.path?.endsWith(".epub", true) == true
             (server!!.textBytes / if (epub) 0.9 else 2.5).toLong()
@@ -612,7 +617,7 @@ private fun ReadTimeBlock(
         }
         note = if (own != null) "Темп - свой: ${fmtInt(own.toInt())} зн./мин" + (if (kids) " вслух детям." else ".")
         else "Темп - обычный (${fmtInt(cpm.toInt())} зн./мин): свой появится после десяти минут чтения."
-        if (st.textChars <= 0) note += " Объём прикинут по файлу - точнее станет, когда книгу откроешь."
+        if (guessed) note += " Объём прикинут по файлу - точнее станет, когда книгу откроешь."
     }
     if (hasAudio) {
         val total = book.totalMs.takeIf { it > 0 } ?: server?.audioMs ?: 0L

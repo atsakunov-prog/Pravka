@@ -341,11 +341,14 @@ fun LibraryScreen(
         guard(target) { if (reading) onRead(target) else onOpen(target) }
     }
 
-    /** Страниц в книге - для толщины на полке: знаки текста, запись или размер текста на сервере. */
+    /**
+     * Страниц в книге - для толщины на полке: знаки текста (читалки, иначе оглавления сервера),
+     * запись или размер текста на сервере.
+     */
     fun pagesFor(book: Book): Int {
         val sb = entry(book).server
         return pagesGuess(
-            state.stateOf(book.id).textChars,
+            state.stateOf(book.id).textChars.takeIf { it > 0 } ?: (sb?.textChars ?: 0L).toInt(),
             book.totalMs,
             sb?.textBytes ?: 0L,
             sb?.mainText?.path?.endsWith(".epub", true) == true,

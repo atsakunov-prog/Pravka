@@ -40,8 +40,12 @@ class ServerLibrary(
     scope: CoroutineScope,
 ) {
 
-    /** Файл книги на сервере: путь внутри её папки через «/», размер и длительность. */
-    data class Entry(val path: String, val size: Long, val ms: Long = 0L) {
+    /**
+     * Файл книги на сервере: путь внутри её папки через «/», размер и длительность.
+     * [chars] - знаков в тексте так, как их насчитает читалка (сервер считает с 06.12.2026,
+     * только fb2, epub и txt; 0 - не знает).
+     */
+    data class Entry(val path: String, val size: Long, val ms: Long = 0L, val chars: Long = 0L) {
         val name: String get() = path.substringAfterLast('/')
     }
 
@@ -105,6 +109,12 @@ class ServerLibrary(
             }
 
         val textBytes: Long get() = mainText?.size ?: 0L
+
+        /**
+         * Знаков в тексте нескачанной книги - из оглавления. Размер файла для прикидки не годится:
+         * в иллюстрированном fb2 картинки лежат внутри и весят в десятки раз больше текста.
+         */
+        val textChars: Long get() = mainText?.chars ?: 0L
 
         /** Озвучена нейросетью на сервере: в папке лежит [MACHINE_MARK] (см. NightVoice). */
         val machineVoiced: Boolean get() = other.any { it.path == MACHINE_MARK }
@@ -411,7 +421,7 @@ class ServerLibrary(
             return (0 until a.length()).mapNotNull { i ->
                 val e = a.optJSONObject(i) ?: return@mapNotNull null
                 val path = e.optString("path").trim('/')
-                if (path.isBlank()) null else Entry(path, e.optLong("size"), e.optLong("ms"))
+                if (path.isBlank()) null else Entry(path, e.optLong("size"), e.optLong("ms"), e.optLong("chars"))
             }
         }
 
