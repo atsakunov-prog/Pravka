@@ -74,6 +74,61 @@ class PlacesTest {
         assertEquals(222L, got.readAt)
     }
 
+    // Закладка «остановился здесь» (06.12.2026): едет вместе с местом, по своему времени.
+
+    @Test
+    fun stopFromOtherDeviceComesWithItsPlace() {
+        val here = BookState(id, readChar = 300, readAt = 10, updatedAt = 10)
+        val boox = BookState(id, readChar = 5_000, readAt = 20, stopChar = 5_000, stopAt = 20, updatedAt = 20)
+        val (merged, m) = mergeStates(here, boox)
+        assertTrue(m.read)
+        assertEquals(5_000, merged.readChar)
+        assertEquals(5_000, merged.stopChar)
+    }
+
+    @Test
+    fun stopRemovedElsewhereIsRemovedHere() {
+        val here = BookState(id, readChar = 5_000, readAt = 20, stopChar = 5_000, stopAt = 20, updatedAt = 20)
+        // На Boox дочитал дальше закладки: она снята там, место ушло вперёд.
+        val boox = BookState(id, readChar = 9_000, readAt = 30, stopChar = -1, stopAt = 30, updatedAt = 30)
+        val (merged, _) = mergeStates(here, boox)
+        assertEquals(9_000, merged.readChar)
+        assertEquals(-1, merged.stopChar)
+    }
+
+    @Test
+    fun readingLaterOnDeviceThatDidNotKnowTheStopRemovesIt() {
+        val here = BookState(id, readChar = 5_000, readAt = 20, stopChar = 5_000, stopAt = 20, updatedAt = 20)
+        // Boox закладку ещё не видел, а читал позже - остановился уже там.
+        val boox = BookState(id, readChar = 7_000, readAt = 25, updatedAt = 25)
+        val (merged, _) = mergeStates(here, boox)
+        assertEquals(7_000, merged.readChar)
+        assertEquals(-1, merged.stopChar)
+    }
+
+    @Test
+    fun olderReadingElsewhereKeepsTheStop() {
+        val here = BookState(id, readChar = 5_000, readAt = 30, stopChar = 5_000, stopAt = 30, updatedAt = 30)
+        val boox = BookState(id, readChar = 7_000, readAt = 25, updatedAt = 25)
+        val (merged, m) = mergeStates(here, boox)
+        assertFalse(m.any)
+        assertEquals(5_000, merged.readChar)
+        assertEquals(5_000, merged.stopChar)
+    }
+
+    @Test
+    fun stopSurvivesPlacesFileAndPositions() {
+        val s = BookState(id, readChar = 4567, textChars = 900_000, readAt = 222, stopChar = 4567, stopAt = 222, updatedAt = 222)
+        val got = PositionSync.parsePlaces(PositionSync.placesJson("Саша", "Boox", mapOf(id to s)))!!.states.getValue(id)
+        assertEquals(4567, got.stopChar)
+        assertEquals(222L, got.stopAt)
+        val back = BookState.fromJson(id, s.toJson())
+        assertEquals(4567, back.stopChar)
+        assertEquals(222L, back.stopAt)
+        // Позиции до закладок: закладки нет.
+        assertEquals(-1, BookState.fromJson(id, org.json.JSONObject("""{"read": 100, "at": 5}""")).stopChar)
+    }
+
     @Test
     fun legacyFileFromNewCopyIsSkippedOldOneUnderstood() {
         val s = BookState(id, absMs = 5_000, readChar = 10, updatedAt = 77, listenAt = 70, readAt = 77)

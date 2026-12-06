@@ -166,7 +166,10 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     места, `listen` и `read`, каждое со своим временем (`BookState.listenAt/
     readAt`), один писатель на файл, слияние по каждому месту —
     `mergeStates`; открывается место, тронутое последним
-    (`AppState.readingStart`, `followLaterReading`); плеер пишет место, только
+    (`AppState.readingStart`, `followLaterReading`); закладка «Отсюда
+    продолжу» (06.12.2026) — `BookState.stopChar/stopAt`, держит место в
+    `PositionStore.setReadChar`, `savePlace` в `ReaderScreen` (без неё — последний
+    абзац страницы), рисунок — `stopMark` в `ReaderType.kt`; плеер пишет место, только
     если звук шёл или его двигали рукой (`PlayerHolder.heard`), откат — на
     пуске, не на открытии; своё место с другого устройства берётся молча,
     строкой `MovedBar` с «Вернуть»; места личные — качаются только свои

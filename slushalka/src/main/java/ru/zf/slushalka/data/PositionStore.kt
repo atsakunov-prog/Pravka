@@ -64,6 +64,18 @@ data class BookState(
      * своим чтением, хотя на телефоне их перенесли.
      */
     val kidsMove: Int = 0,
+    /**
+     * Закладка «остановился здесь» (06.12.2026, владелец: «закладка - это
+     * место, на котором я остановился, потому что иногда открываешь страницу
+     * и начинаешь искать, вспоминать, где же ты остановился»): знак слова, у
+     * которого стоит красный курсор с шариком; -1 - закладки нет. Пока она
+     * стоит, место чтения - она: листать назад можно, место не уйдёт. Дочитал
+     * дальше её страницы - глазами или голосом - и она снята: остановился уже
+     * не там. Одна на книгу: поставил в другом месте - в старом её нет.
+     * [stopAt] - когда поставили или сняли: по нему она едет между устройствами.
+     */
+    val stopChar: Int = -1,
+    val stopAt: Long = 0,
 ) {
     /** Отложена рукой и с тех пор не тронута. */
     val shelved: Boolean get() = shelvedAt > 0 && shelvedAt >= maxOf(listenAt, readAt)
@@ -90,6 +102,8 @@ data class BookState(
         .put("kids", kids)
         .put("kidsAt", kidsAt)
         .put("kidsMove", kidsMove)
+        .put("stop", stopChar)
+        .put("stopAt", stopAt)
         .put("history", JSONArray().apply {
             history.forEach { put(JSONObject().put("abs", it.absMs).put("at", it.at)) }
         })
@@ -117,6 +131,8 @@ data class BookState(
                 kids = o.optBoolean("kids"),
                 kidsAt = o.optLong("kidsAt"),
                 kidsMove = o.optInt("kidsMove"),
+                stopChar = o.optInt("stop", -1),
+                stopAt = o.optLong("stopAt"),
                 history = (0 until h.length()).map {
                     val m = h.getJSONObject(it)
                     Mark(m.optLong("abs"), m.optLong("at"))
@@ -145,7 +161,8 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
     val finishedNews = remote.updatedAt > local.updatedAt && remote.finished != local.finished
     val shelvedNews = remote.shelvedAt > local.shelvedAt
     val kidsNews = remote.kidsAt > local.kidsAt
-    if (!listen && !read && !finishedNews && !shelvedNews && !kidsNews) return local to Merged(false, false, local)
+    val stopNews = remote.stopAt > local.stopAt
+    if (!listen && !read && !finishedNews && !shelvedNews && !kidsNews && !stopNews) return local to Merged(false, false, local)
     var s = local
     if (listen) {
         s = s.copy(fileIndex = remote.fileIndex, posMs = remote.posMs, absMs = remote.absMs, listenAt = remote.listenAt)
@@ -160,6 +177,10 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
     if (remote.updatedAt > local.updatedAt) s = s.copy(finished = remote.finished)
     if (shelvedNews) s = s.copy(shelvedAt = remote.shelvedAt)
     if (kidsNews) s = s.copy(kids = remote.kids, kidsAt = remote.kidsAt, kidsMove = remote.kidsMove)
+    if (stopNews) s = s.copy(stopChar = remote.stopChar, stopAt = remote.stopAt)
+    // Закладку поставили здесь, а читали позже на другом устройстве, которое о ней
+    // не знало: остановился уже там, а не у закладки.
+    else if (read && s.stopChar >= 0 && remote.readAt > s.stopAt) s = s.copy(stopChar = -1, stopAt = remote.readAt)
     s = s.copy(updatedAt = maxOf(local.updatedAt, remote.updatedAt, s.listenAt, s.readAt))
     return s to Merged(listen, read, local)
 }
@@ -261,6 +282,9 @@ class PositionStore(context: Context) {
             kids = prev?.kids ?: state.kids,
             kidsAt = prev?.kidsAt ?: state.kidsAt,
             kidsMove = prev?.kidsMove ?: state.kidsMove,
+            // И закладку «остановился здесь» - тоже не его дело.
+            stopChar = prev?.stopChar ?: state.stopChar,
+            stopAt = prev?.stopAt ?: state.stopAt,
         )
         if (listened) lastBookId = state.bookId
         persist()
@@ -294,19 +318,63 @@ class PositionStore(context: Context) {
         persist()
     }
 
-    /** Место в читалке: поставлено чтением - листанием или озвучкой. */
+    /**
+     * Место в читалке: поставлено чтением - листанием или озвучкой. Пока стоит
+     * закладка «остановился здесь», место до неё и на ней не двигается (полистал
+     * назад - место то же), дальше неё - закладка снимается. [overStop] - место
+     * выбрано рукой («Продолжить» с веба): закладка снимается в любом случае.
+     */
     @Synchronized
-    fun setReadChar(bookId: String, offset: Int, textChars: Int = 0) {
-        val s = states[bookId] ?: BookState(bookId)
-        if (s.readChar == offset && (textChars <= 0 || s.textChars == textChars)) return
+    fun setReadChar(bookId: String, offset: Int, textChars: Int = 0, overStop: Boolean = false) {
+        val was = states[bookId] ?: BookState(bookId)
         val now = System.currentTimeMillis()
+        var s = was
+        if (s.stopChar >= 0) {
+            if (offset <= s.stopChar && !overStop) {
+                if (textChars > 0 && s.textChars != textChars) {
+                    states[bookId] = s.copy(textChars = textChars)
+                    persist()
+                }
+                return
+            }
+            s = s.copy(stopChar = -1, stopAt = now)
+        }
+        val moved = s.readChar != offset || s !== was
+        if (!moved && (textChars <= 0 || s.textChars == textChars)) return
         states[bookId] = s.copy(
             readChar = offset,
             textChars = if (textChars > 0) textChars else s.textChars,
-            readAt = if (s.readChar != offset) now else s.readAt,
-            updatedAt = if (s.readChar != offset) now else s.updatedAt,
+            readAt = if (moved) now else s.readAt,
+            updatedAt = if (moved) now else s.updatedAt,
         )
         lastBookId = bookId
+        persist()
+    }
+
+    /** Закладка «остановился здесь»: место чтения встаёт на неё, прежняя закладка книги снимается. */
+    @Synchronized
+    fun setStop(bookId: String, at: Int, textChars: Int = 0) {
+        val s = states[bookId] ?: BookState(bookId)
+        val now = System.currentTimeMillis()
+        states[bookId] = s.copy(
+            stopChar = at,
+            stopAt = now,
+            readChar = at,
+            readAt = now,
+            updatedAt = now,
+            textChars = if (textChars > 0) textChars else s.textChars,
+        )
+        lastBookId = bookId
+        persist()
+    }
+
+    /** Снять закладку рукой: место чтения остаётся, где было. */
+    @Synchronized
+    fun clearStop(bookId: String) {
+        val s = states[bookId] ?: return
+        if (s.stopChar < 0) return
+        val now = System.currentTimeMillis()
+        states[bookId] = s.copy(stopChar = -1, stopAt = now, updatedAt = now)
         persist()
     }
 

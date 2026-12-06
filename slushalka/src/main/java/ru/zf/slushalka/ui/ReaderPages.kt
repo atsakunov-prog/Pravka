@@ -989,8 +989,10 @@ private fun PageColumn(
             } else {
                 if (!ghost) DisposableEffect(piece.start) { onDispose { hits.forget(piece.start) } }
                 val opens = piece.head && noIndent(piece.start)
+                // Раскладка куска - ещё и для закладки «остановился здесь» поверх него.
+                var laid by remember(piece.start) { mutableStateOf<TextLayoutResult?>(null) }
                 val onLayout: (TextLayoutResult) -> Unit =
-                    if (ghost) { _ -> } else { r -> hits.layout(piece.start, r) }
+                    if (ghost) { r -> laid = r } else { r -> laid = r; hits.layout(piece.start, r) }
                 Text(
                     if (opens && smallCaps) openingText(
                         piece.text, piece.start, ink, palette, press = imperfect,
@@ -1025,7 +1027,8 @@ private fun PageColumn(
                         .then(
                             if (ghost) Modifier
                             else Modifier.onGloballyPositioned { hits.place(piece.start, it.boundsInRoot()) }
-                        ),
+                        )
+                        .stopMark(ink, piece.start, piece.text.length) { laid },
                 )
             }
         }

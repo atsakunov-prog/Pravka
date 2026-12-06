@@ -1378,16 +1378,40 @@ class AppState(private val app: SlushalkaApp) {
      * вместе, с каждой перелистнутой страницей. Вернулся к плееру или открыл
      * приложение через день - звук стоит там, где остановились глаза.
      */
-    fun saveReadChar(offset: Int) {
+    fun saveReadChar(offset: Int, page: Int = offset) {
         val book = _current.value ?: return
-        followReading(book, offset)
+        // Сначала место, потом запись к нему: стоит закладка «остановился здесь» -
+        // хранилище оставит место на ней, и запись встанет туда же.
         app.positions.setReadChar(book.id, offset, _text.value?.length ?: 0)
-        noteReading(book, offset)
+        followReading(book, app.positions.get(book.id).readChar.takeIf { it >= 0 } ?: offset)
+        // В журнал подходов - страница, а не место: темп считается по страницам.
+        noteReading(book, page)
         // На сервер - когда листание успокоилось: каждая страница уезжает через
         // несколько секунд, а не раз в две минуты, как раньше, - второе
         // устройство знает место чтения почти сразу.
         schedulePush(book.id)
     }
+
+    /**
+     * Закладка «остановился здесь» (06.12.2026): место чтения встаёт на неё,
+     * запись подтягивается, на другие устройства - тем же порядком, что страницы.
+     */
+    fun setStop(at: Int) {
+        val book = _current.value ?: return
+        app.positions.setStop(book.id, at, _text.value?.length ?: 0)
+        followReading(book, at)
+        schedulePush(book.id)
+    }
+
+    /** Снять закладку рукой: место остаётся, где было. */
+    fun clearStop() {
+        val book = _current.value ?: return
+        app.positions.clearStop(book.id)
+        schedulePush(book.id)
+    }
+
+    /** Закладка книги; null - нет. */
+    fun stopOf(bookId: String): Int? = app.positions.get(bookId).stopChar.takeIf { it >= 0 }
 
     private var pushJob: kotlinx.coroutines.Job? = null
 
@@ -1731,7 +1755,8 @@ class AppState(private val app: SlushalkaApp) {
         val o = _webOffer.value ?: return null
         _webOffer.value = null
         webSeen.edit().putLong(o.bookId, o.at).apply()
-        app.positions.setReadChar(o.bookId, o.char, o.textChars)
+        // Место выбрано рукой - закладка «остановился здесь» его не держит.
+        app.positions.setReadChar(o.bookId, o.char, o.textChars, overStop = true)
         if (_current.value?.id == o.bookId) {
             if (readerVisible) _readJump.value = o.char
             val align = _alignment.value

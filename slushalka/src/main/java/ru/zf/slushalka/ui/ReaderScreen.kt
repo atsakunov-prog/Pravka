@@ -503,6 +503,11 @@ fun ReaderScreen(
         }
     }
 
+    // Закладка «остановился здесь» (06.12.2026): красный курсор с шариком перед
+    // словом. Правда о ней - в хранилище мест (голос, дочитавший дальше неё, и
+    // другое устройство снимают её там); здесь - то, что нарисовано.
+    var stop by remember(bk.id) { mutableStateOf(state.stopOf(bk.id)) }
+
     // Место чтения приехало с другого устройства, пока книга открыта, - туда:
     // иначе следующая страница записала бы здешнее поверх приехавшего.
     val jump by state.readJump.collectAsState()
@@ -511,6 +516,7 @@ fun ReaderScreen(
         state.takeReadJump()
         target = at
         place = at
+        stop = state.stopOf(bk.id)
     }
 
     // Справочник: заказанный пакетом - проверить, готовый - положить файлом в
@@ -553,6 +559,36 @@ fun ReaderScreen(
 
     /** Это место на экране. */
     fun visible(at: Int): Boolean = at >= offset && at < shownEnd.coerceAtLeast(offset + 1)
+
+    /** Последний абзац, который начинается на экране; null - ни один не начинается. */
+    fun lastParagraph(): Int? {
+        if (shownEnd <= offset) return null
+        return blocks.lastOrNull { it.start >= offset && it.start < shownEnd }?.start
+    }
+
+    /**
+     * Место, которое уходит на диск, когда листание успокоилось и когда
+     * читалку закрыли (06.12.2026). Стоит закладка - она, пока страница не ушла
+     * дальше неё: полистал назад - место то же; прыгнул по содержанию или
+     * поиску - пока горит «Вернуться», тоже она. Дочитал дальше - закладка
+     * снята, и место - как без неё. Без закладки - последний абзац страницы,
+     * владелец: «если я просто закрыл или переключился на другое приложение,
+     * то считается, что я остановился на последнем абзаце на странице». Место
+     * со звука, пока оно на экране, точнее страницы - оно и остаётся; пока
+     * говорит голос или играет запись, место ведут они, а страница - верхом.
+     */
+    fun savePlace(eyes: Boolean) {
+        val page = readPlace()
+        val s = state.stopOf(bk.id)
+        stop = s
+        if (s != null && (offset <= s || backTo != null)) {
+            state.saveReadChar(s, page)
+            return
+        }
+        val heard = place?.takeIf { visible(it) }
+        state.saveReadChar(heard ?: (if (eyes) lastParagraph() else null) ?: page, page)
+        stop = state.stopOf(bk.id)
+    }
 
     /**
      * Переход по книге (содержание, полоска, поиск, закладка): прежнее место
@@ -638,12 +674,16 @@ fun ReaderScreen(
         // Место чтения пишется на диск, когда листание успокоилось, - и запись
         // подтягивается к нему тем же движением.
         kotlinx.coroutines.delay(700)
-        state.saveReadChar(readPlace())
+        savePlace(eyes = !speakingHere && !recordOn)
+    }
+    // Голос дочитал дальше закладки - хранилище её сняло, снимаем и с экрана.
+    LaunchedEffect(speech.charOffset, play.absMs / 5000) {
+        if (stop != null) stop = state.stopOf(bk.id)
     }
     DisposableEffect(Unit) {
         state.readerOpened()
         onDispose {
-            state.saveReadChar(readPlace())
+            savePlace(eyes = !speakingHere && !recordOn)
             // Ушли с экрана - чтение глазами кончилось, журнал подходов об этом узнаёт.
             state.readerClosed()
         }
@@ -766,6 +806,10 @@ fun ReaderScreen(
         // На e-ink маркер - подчёркивание без плашки: плашка под буквами там
         // растр, и помеченное читалось мутным (23.11.2026).
         underlineNotes = eink,
+        stop = stop,
+        // Красный, как курсор; на электронной бумаге цвета нет - краской текста.
+        stopColor = if (eink) palette.fg else androidx.compose.ui.graphics.Color(0xFFD7372D),
+        stopShine = !eink,
     )
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
@@ -1292,6 +1336,23 @@ fun ReaderScreen(
                             },
                             onMore = { showMore = true },
                             onClear = { selection = null },
+                            stopHere = stop?.let { it >= sel.first && it < sel.last.coerceAtLeast(sel.first + 1) } == true,
+                            onStop = {
+                                selection = null
+                                val s = stop
+                                if (s != null && s >= sel.first && s < sel.last.coerceAtLeast(sel.first + 1)) {
+                                    state.clearStop()
+                                    stop = null
+                                    notice = "Закладка снята"
+                                } else {
+                                    val at = sel.first.coerceIn(0, (t.length - 1).coerceAtLeast(0))
+                                    state.setStop(at)
+                                    stop = at
+                                    // «Слушать» на панели теперь начнёт отсюда, а не с верха страницы.
+                                    place = at
+                                    notice = if (s != null) "Закладка переехала сюда" else "Закладка: отсюда продолжишь"
+                                }
+                            },
                         )
 
                         else -> {
@@ -1899,6 +1960,9 @@ private fun ColumnScope.SelectionBar(
     onDictionary: () -> Unit,
     /** «Слушать отсюда»: запись встаёт на выделенное, у книги без записи - голос; null - кнопки нет. */
     onSpeak: (() -> Unit)? = null,
+    /** Закладка «остановился здесь» - поставить на выделенное или, если она тут, снять. */
+    onStop: () -> Unit = {},
+    stopHere: Boolean = false,
 ) {
     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -1922,7 +1986,19 @@ private fun ColumnScope.SelectionBar(
     // должно быть: слушать отсюда» - вернулось пятой: с начала выделенного и
     // дальше по книге, записью или голосом (listenHere). Подпись в две строки -
     // в одну на телефоне не влезает; ряд по верху, чтобы значки стояли в линию.
+    // 06.12.2026 владелец: «когда я выделяю какое-то слово, то это может быть
+    // ещё и закладка… место, на котором я остановился» - шестой кнопкой,
+    // первой: она про то, где ты в книге, остальные - про сам кусок.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        BarAction(
+            Glyphs.Balloon,
+            // «Тут остановился» не влезал: «остановился» шире кнопки на телефоне.
+            if (stopHere) "Снять закладку" else "Отсюда продолжу",
+            palette,
+            active = stopHere,
+            lines = 2,
+            onClick = onStop,
+        )
         BarAction(Glyphs.Brush, "Маркер", palette, onClick = onMarker)
         BarAction(androidx.compose.material.icons.Icons.Default.Create, "Заметка", palette, onClick = onNote)
         BarAction(Glyphs.QuestionAnswer, "Спросить", palette, onClick = onAsk)

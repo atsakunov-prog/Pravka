@@ -321,14 +321,16 @@ internal fun ScrollBody(
                         val heading = isHeading(block)
                         // Абзац докладывает, где лежит и как разложен, - ради обводки.
                         DisposableEffect(block.start) { onDispose { hits.forget(block.start) } }
+                        var laid by remember(block.start) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                         Text(
                             text = litText(block.text, block.start, ink, palette),
                             style = styleFor(heading, true),
-                            onTextLayout = { hits.layout(block.start, it) },
+                            onTextLayout = { laid = it; hits.layout(block.start, it) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = if (heading) 28.dp else 0.dp, bottom = if (heading) 14.dp else gap)
-                                .onGloballyPositioned { hits.place(block.start, it.boundsInRoot()) },
+                                .onGloballyPositioned { hits.place(block.start, it.boundsInRoot()) }
+                                .stopMark(ink, block.start, block.text.length) { laid },
                         )
                     }
                 }

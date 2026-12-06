@@ -259,6 +259,8 @@ class PositionSync(private val context: Context) {
                         if (s.readChar >= 0 && s.readAt > 0) {
                             put("read", JSONObject().put("char", s.readChar).put("of", s.textChars).put("at", s.readAt))
                         }
+                        // Закладка «остановился здесь» и её снятие: едут по своему времени.
+                        if (s.stopAt > 0) put("stop", JSONObject().put("char", s.stopChar).put("at", s.stopAt))
                         put("finished", s.finished)
                         if (s.shelvedAt > 0) put("shelved", s.shelvedAt)
                         if (s.kidsAt > 0) {
@@ -296,6 +298,8 @@ class PositionSync(private val context: Context) {
                         kids = b.optJSONObject("kids")?.optBoolean("on") ?: false,
                         kidsAt = b.optJSONObject("kids")?.optLong("at") ?: 0L,
                         kidsMove = b.optJSONObject("kids")?.optInt("move") ?: 0,
+                        stopChar = b.optJSONObject("stop")?.optInt("char", -1) ?: -1,
+                        stopAt = b.optJSONObject("stop")?.optLong("at") ?: 0L,
                         updatedAt = b.optLong("at"),
                     )
                 }.toMap(),

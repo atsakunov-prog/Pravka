@@ -1541,6 +1541,31 @@ object Glyphs {
         }
     }
 
+    /**
+     * Закладка «остановился здесь» (06.12.2026): шарик на ниточке, ниточка -
+     * та же красная черта, что встаёт перед словом в тексте.
+     */
+    val Balloon: ImageVector by lazy {
+        materialIcon(name = "Glyphs.Balloon") {
+            materialPath {
+                moveTo(12.0f, 2.0f)
+                curveTo(9.2f, 2.0f, 7.0f, 4.4f, 7.0f, 7.4f)
+                curveTo(7.0f, 10.6f, 9.6f, 13.4f, 11.2f, 14.2f)
+                lineTo(10.5f, 15.6f)
+                lineTo(13.5f, 15.6f)
+                lineTo(12.8f, 14.2f)
+                curveTo(14.4f, 13.4f, 17.0f, 10.6f, 17.0f, 7.4f)
+                curveTo(17.0f, 4.4f, 14.8f, 2.0f, 12.0f, 2.0f)
+                close()
+                moveTo(11.3f, 15.6f)
+                lineTo(12.7f, 15.6f)
+                lineTo(12.7f, 22.0f)
+                lineTo(11.3f, 22.0f)
+                close()
+            }
+        }
+    }
+
     val Bookmark: ImageVector by lazy {
         materialIcon(name = "Glyphs.Bookmark") {
             materialPath {
