@@ -281,7 +281,18 @@ fun LibraryScreen(
     val order = shelfOrder(prefs.shelfSort, progress, ::seriesOf, ::surnameOf, ::addedOf)
     val byAdded = shelfOrder(Settings.SORT_ADDED, progress, ::seriesOf, ::surnameOf, ::addedOf)
 
-    val nowBooks = remember(base, progress) { base.filter { pr(it).now }.sortedWith(compareBy(Progress.NowOrder, ::pr)) }
+    // Вечер детской книги (с 21:00 до 5 утра) - «Читаю» перестраивается само,
+    // даже если полка так и стоит открытой. Сверка раз в минуту, а не одним
+    // сном до 21:00: часы задержки в глубоком сне устройства стоят, и читалка,
+    // проспавшая вечер в ящике, проснулась бы с дневным порядком. Пока вечер не
+    // сменился, значение то же - полка не перерисовывается (e-ink не моргает).
+    val evening by androidx.compose.runtime.produceState(Recent.isEvening()) {
+        while (true) {
+            kotlinx.coroutines.delay(minOf(Recent.msToSwitch(), 60_000L))
+            value = Recent.isEvening()
+        }
+    }
+    val nowBooks = remember(base, progress, evening) { Progress.nowOrder(base.filter { pr(it).now }, ::pr, evening) }
     val laterBooks = remember(base, progress) { base.filter { pr(it).later }.sortedByDescending { pr(it).touchedAt } }
     val newBooks = remember(base, progress, addedDates) {
         base.filter { !pr(it).started && !pr(it).done }.sortedWith(byAdded)
@@ -782,7 +793,7 @@ fun LibraryScreen(
                                 val list: @Composable () -> Unit = {
                                     if (nowBooks.isEmpty()) {
                                         Text(
-                                            "За месяц ничего не начато - отложенное ждёт по ссылке ниже.",
+                                            "За десять дней ничего не читано - отложенное ждёт по ссылке ниже.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(top = 14.dp),
@@ -1395,35 +1406,53 @@ internal data class Progress(
     val shelved: Boolean = false,
     /** Сколько на самом деле читали и слушали недавно, со всех своих устройств. */
     val time: BookTime = BookTime(),
+    /** Отмечена «Читаю детям» - вечером она первая. */
+    val kids: Boolean = false,
 ) {
     /**
      * В «Читаю сейчас»: начата, не отложена, и её правда читали или слушали
-     * за последние 30 дней - хоть пару минут - или открывали в эти двое суток.
-     * До 06.12.2026 хватало любого касания места за месяц: открытая на минуту
-     * книга висела в «Читаю» месяц, и переезд папок «трогал» сразу десяток.
-     * Брошенная уходит в «Отложено» сама - иначе «В процессе» превращается в
-     * кладбище (на Pixel - 41 место, многие на минуту).
+     * за последние десять дней - хоть пару минут - или открывали в эти двое
+     * суток. До 06.12.2026 хватало любого касания места за месяц: открытая на
+     * минуту книга висела в «Читаю» месяц, и переезд папок «трогал» сразу
+     * десяток. Брошенная уходит в «Отложено» сама - иначе «В процессе»
+     * превращается в кладбище (на Pixel - 41 место, многие на минуту).
      */
     val now: Boolean
         get() = started && !shelved && (
-            time.month >= Recent.GLANCE_MS ||
+            time.total >= Recent.GLANCE_MS ||
                 touchedAt > System.currentTimeMillis() - Recent.TWO_DAYS
             )
 
-    /** «Отложено»: начата, но отложена рукой или месяц не читалась. */
+    /** «Отложено»: начата, но отложена рукой или десять дней не читалась. */
     val later: Boolean get() = started && !now
 
     companion object {
         /**
-         * Порядок «Читаю сейчас» (06.12.2026, владелец: «показывать те книги, в
-         * которых я проводил больше всего времени за последние пару дней»):
-         * сверху - где больше всего времени за двое суток (меньше двух минут -
-         * заглянул, не в счёт); дальше - по времени за месяц, где давнее весит
-         * меньше; открытые и не читанные - в конце, свежие раньше.
+         * По весу: минуты чтения, где каждые сутки давности вдвое легче
+         * ([Recent.of]); открытые и не читанные - в конце, свежие раньше.
          */
-        val NowOrder: Comparator<Progress> = compareByDescending<Progress> {
-            it.time.twoDays.takeIf { t -> t >= Recent.GLANCE_MS } ?: 0L
-        }.thenByDescending { it.time.faded }.thenByDescending { it.touchedAt }
+        val ByWeight: Comparator<Progress> =
+            compareByDescending<Progress> { it.time.weight }.thenByDescending { it.touchedAt }
+
+        /**
+         * Порядок «Читаю сейчас» (06.12.2026). Всё по весу ([ByWeight]), а первое
+         * место - по времени суток. Владелец: «до 9:00 в "Читаю" сейчас надо
+         * показывать ту книгу, в которой я провёл больше всего времени последнее
+         * время… а в 9:00 вечера будет вылезать книжка первая с детьми каждый
+         * день». Днём первой встаёт самая весомая своя книга - если её правда
+         * читали ([Recent.LEAD_MS]): детская, которую читают каждый вечер,
+         * иначе набирает больше всех и закрывает собой свою. Вечером
+         * ([Recent.isEvening]) первой - детская («Читаю детям»), самая весомая
+         * из них, читали её на днях или нет: отметка - уже намерение.
+         */
+        fun <T> nowOrder(items: List<T>, pr: (T) -> Progress, evening: Boolean): List<T> {
+            val sorted = items.sortedWith(compareBy(ByWeight, pr))
+            val lead = sorted.firstOrNull {
+                val p = pr(it)
+                if (evening) p.kids else !p.kids && p.time.weight >= Recent.LEAD_MS
+            } ?: return sorted
+            return listOf(lead) + sorted.filter { it !== lead }
+        }
     }
 }
 
@@ -1445,6 +1474,7 @@ internal fun progressOf(app: SlushalkaApp, book: Book, recent: Map<String, BookT
         canRemind = book.hasText && (st.absMs > 5 * 60_000 || st.readChar > 3 * Settings.PAGE_CHARS),
         shelved = st.shelved,
         time = (recent ?: app.journal.recent())[book.id] ?: BookTime(),
+        kids = st.kids,
     )
 }
 

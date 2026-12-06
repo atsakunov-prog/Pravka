@@ -353,14 +353,29 @@ fun ReaderScreen(
         onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
     // Часов системы во весь экран не видно - время стоит на странице.
+    //
+    // На электронной бумаге часы не тикают сами, а встают при перелистывании
+    // (06.12.2026). Владелец на Boox: «если я долго нахожусь на странице, он
+    // может моргнуть, и текст становится более серым», лечится выходом из книги
+    // и входом обратно. Читалка - один View Compose, и смена минуты в углу для
+    // e-ink - перерисовка всего экрана; быстрый режим обновления, которым Boox
+    // гонит мелкие перемены, полутонов не держит - края букв выгорают, текст
+    // светлеет до полной промывки (её и даёт вход в книгу). Листают раньше,
+    // чем часы заметно отстанут.
     var clock by remember { mutableStateOf(clockNow()) }
     var battery by remember { mutableStateOf(batteryNow(context)) }
-    LaunchedEffect(stored.readerFullscreen) {
-        while (stored.readerFullscreen) {
+    LaunchedEffect(stored.readerFullscreen, eink) {
+        while (stored.readerFullscreen && !eink) {
             clock = clockNow()
             battery = batteryNow(context)
             val now = java.time.LocalTime.now()
             kotlinx.coroutines.delay((60 - now.second) * 1000L - now.nano / 1_000_000 + 50)
+        }
+    }
+    LaunchedEffect(offset) {
+        if (eink && stored.readerFullscreen) {
+            clock = clockNow()
+            battery = batteryNow(context)
         }
     }
 
