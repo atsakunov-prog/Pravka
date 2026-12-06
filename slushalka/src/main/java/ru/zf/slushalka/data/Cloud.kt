@@ -262,6 +262,33 @@ class Cloud(private val settings: Settings) {
         }
     }
 
+    /**
+     * Файл с [from]-го байта (Range) - докачка после обрыва. [sink] получает поток, полный
+     * размер файла (-1 - неизвестен) и с какого байта идёт поток: [from], если сервер понял
+     * Range (206), иначе 0 - тогда файл пишется заново. [stallSec] - сколько ждать очередного
+     * куска: общий клиент ждёт вечно (Диск бывает медленным), а текст книги, повисший на
+     * заснувшем Wi-Fi, держал бы читалку пустой до перезапуска (06.12.2026).
+     */
+    suspend fun downloadFrom(
+        path: String,
+        from: Long,
+        stallSec: Long,
+        sink: (InputStream, Long, Long) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        guard {
+            val b = auth(Request.Builder().url(url(path))).get()
+            if (from > 0) b.header("Range", "bytes=$from-")
+            val client = http.newBuilder().readTimeout(stallSec, TimeUnit.SECONDS).build()
+            client.newCall(b.build()).execute().use { resp ->
+                if (!resp.isSuccessful) throw CloudException("Облако ответило ${resp.code} на $path")
+                val body = resp.body ?: throw CloudException("Пустой ответ облака на $path")
+                val partial = resp.code == 206
+                val total = totalOf(partial, resp.header("Content-Range"), body.contentLength())
+                body.byteStream().use { sink(it, total, if (partial) from else 0L) }
+            }
+        }
+    }
+
     suspend fun putText(path: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
         guard {
             ensureDir(path.substringBeforeLast('/', ""))
@@ -398,6 +425,14 @@ class Cloud(private val settings: Settings) {
         }
 
         /** Сетевая ошибка словами: что случилось и куда смотреть. */
+        /**
+         * Полный размер файла из ответа: у куска (206) - хвост `Content-Range: bytes 100-199/200`,
+         * у целого - длина тела. -1 - сервер не сказал.
+         */
+        fun totalOf(partial: Boolean, contentRange: String?, contentLength: Long): Long =
+            if (partial) contentRange?.substringAfterLast('/', "")?.trim()?.toLongOrNull() ?: -1L
+            else contentLength
+
         fun human(e: Throwable): String = when (e) {
             is java.net.UnknownHostException ->
                 "Адрес «${hostOf(e.message)}» не находится в сети: такого сервера нет или нет интернета. " +

@@ -41,6 +41,15 @@ class ServerLibraryTest {
     """.trimIndent()
 
     @Test
+    fun totalSizeForResume() {
+        // Докачка текста: полный размер - из хвоста Content-Range у куска, из длины - у целого.
+        assertEquals(27146850L, ru.zf.slushalka.data.Cloud.totalOf(true, "bytes 1000-27146849/27146850", 27145850L))
+        assertEquals(-1L, ru.zf.slushalka.data.Cloud.totalOf(true, "bytes 1000-2000/*", 1001L))
+        assertEquals(-1L, ru.zf.slushalka.data.Cloud.totalOf(true, null, 1001L))
+        assertEquals(500L, ru.zf.slushalka.data.Cloud.totalOf(false, null, 500L))
+    }
+
+    @Test
     fun textCharsOfMainText() {
         // Знаки берутся у того текста, что откроет читалка (fb2 раньше epub), а не у первого в списке.
         val idx = ServerLibrary.parse(

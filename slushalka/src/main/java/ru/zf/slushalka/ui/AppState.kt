@@ -70,6 +70,18 @@ class AppState(private val app: SlushalkaApp) {
     private val _text = MutableStateFlow<BookText?>(null)
     val text: StateFlow<BookText?> = _text
 
+    /**
+     * Как идёт текст открытой книги, пока его нет: качается (с долей), разбирается или не
+     * вышел - с причиной ([failed]). Читалка без текста показывает это вместо пустого экрана:
+     * 06.12.2026 у сына книга не докачалась, и читалка молча стояла «текста нет или он ещё
+     * разбирается», а повторное «Читать» ничего не перезапускало.
+     */
+    data class TextLoad(val bookId: String, val line: String, val failed: Boolean = false)
+
+    private val _textLoad = MutableStateFlow<TextLoad?>(null)
+    val textLoad: StateFlow<TextLoad?> = _textLoad
+    private var textJob: kotlinx.coroutines.Job? = null
+
     private val _alignment = MutableStateFlow<Alignment?>(null)
     val alignment: StateFlow<Alignment?> = _alignment
 
@@ -659,12 +671,26 @@ class AppState(private val app: SlushalkaApp) {
 
     private fun loadText(book: Book) {
         val tree = treeOf(book) ?: return
-        app.scope.launch {
+        textJob = app.scope.launch {
             if (!book.hasText) return@launch
             _busy.value = "Разбираю текст книги…"
-            val t = app.texts.textFor(tree, book) { pct -> _busy.value = "Качаю текст с сервера: $pct%" }
+            _textLoad.value = TextLoad(book.id, "Разбираю текст книги…")
+            // Доля - шагом в 5%: электронная бумага перерисовывает каждую цифру вспышкой.
+            var step = -1
+            val t = app.texts.textFor(tree, book) { pct ->
+                _busy.value = "Качаю текст с сервера: $pct%"
+                if (pct / 5 != step) {
+                    step = pct / 5
+                    _textLoad.value = TextLoad(book.id, "Качаю текст с сервера: ${step * 5}%")
+                }
+            }
             _busy.value = null
             if (_current.value?.id != book.id) return@launch
+            _textLoad.value = if (t != null) null else TextLoad(
+                book.id,
+                app.texts.failureOf(book.id) ?: "Текст книги не открылся",
+                failed = true,
+            )
             _text.value = t
             // Разбор сервера - когда текст разобран: без текста не сверить, к
             // нему ли он. Заказ ещё считается - движок последит за ним сам.
@@ -703,6 +729,16 @@ class AppState(private val app: SlushalkaApp) {
             s.updatedAt > 0 &&
             System.currentTimeMillis() - s.updatedAt > hours * 3600_000L &&
             book.hasText
+    }
+
+    /**
+     * Текст открытой книги не поднялся (обрыв сети) - открыть её снова значит попробовать
+     * ещё раз. Пока текст качается или уже есть - ничего не делает.
+     */
+    fun retryText() {
+        val book = _current.value ?: return
+        if (_text.value != null || textJob?.isActive == true) return
+        loadText(book)
     }
 
     /** Разобрать книгу заново - когда с картинками или главами что-то не так. */

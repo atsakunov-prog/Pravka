@@ -62,6 +62,7 @@ fun SettingsScreen(app: SlushalkaApp, onBack: () -> Unit, onPickTree: () -> Unit
     var showGallery by remember { mutableStateOf(false) }
     val current by state.current.collectAsState()
     val text by state.text.collectAsState()
+    val textLoad by state.textLoad.collectAsState()
 
     Scaffold(
         topBar = {
@@ -316,7 +317,8 @@ fun SettingsScreen(app: SlushalkaApp, onBack: () -> Unit, onPickTree: () -> Unit
                 val extracted = state.picturesOnDisk()
                 Text(
                     when {
-                        text == null -> "Текст книги ещё не разобран."
+                        text == null -> textLoad?.takeIf { it.bookId == book.id }?.line
+                            ?: "Текст книги ещё не разобран."
                         pics > 0 -> "Картинок в тексте: $pics — стоят на своих местах, " +
                             "тап открывает во весь экран."
                         extracted > 0 -> "Вынуто из файла: $extracted, но место в тексте для них " +

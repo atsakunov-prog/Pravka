@@ -216,7 +216,8 @@ class MainActivity : ComponentActivity() {
         // звук, - звук при этом не трогается, плеер стоит на паузе.
         val readBook: (Book) -> Unit = { picked ->
             val book = state.withServerAudio(picked)
-            if (current?.id != book.id) state.open(book)
+            // Та же книга, а текст не поднялся - «Читать» пробует ещё раз, а не открывает пустую читалку.
+            if (current?.id != book.id) state.open(book) else state.retryText()
             app.player.pauseForAsking()
             readerBack = Screen.LIBRARY
             screen = Screen.READER

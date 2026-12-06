@@ -165,6 +165,7 @@ fun ReaderScreen(
     // подчёркиванием (23.11.2026: цветная плашка на e-ink - растр).
     val eink = stored.readerEink
     val busy by state.busy.collectAsState()
+    val textLoad by state.textLoad.collectAsState()
     val play by app.player.state.collectAsState()
     val speech by app.readAloud.state.collectAsState()
     val recapOffer by state.recapOffer.collectAsState()
@@ -397,15 +398,31 @@ fun ReaderScreen(
     val t = text
     val bk = book
     if (t == null || bk == null) {
+        val load = textLoad?.takeIf { bk != null && it.bookId == bk.id }
         Box(
-            Modifier.fillMaxSize().background(palette.bg),
+            Modifier.fillMaxSize().background(palette.bg).padding(32.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                if (bk == null) "Книга не выбрана"
-                else "Текста книги нет или он ещё разбирается",
-                color = palette.dim,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    when {
+                        bk == null -> "Книга не выбрана"
+                        load != null -> load.line
+                        else -> "Текста книги нет или он ещё разбирается"
+                    },
+                    color = if (load?.failed == true) palette.fg else palette.dim,
+                    textAlign = TextAlign.Center,
+                )
+                if (load?.failed == true) {
+                    androidx.compose.material3.OutlinedButton(onClick = { state.retryText() }) {
+                        Text("Попробовать ещё раз", color = palette.fg)
+                    }
+                    TextButton(onClick = onBack) { Text("На полку", color = palette.dim) }
+                }
+            }
         }
         return
     }
