@@ -245,7 +245,11 @@ object Awards {
                 "kids_hours" -> award(f, cumulative { it.activeMs / 3_600_000.0 })
                 "speed" -> award(f, ordered.mapNotNull { s ->
                     if (s.mode != Mode.READ || s.activeMs < SPEED_MIN_MS || s.chars <= 0) return@mapNotNull null
-                    val cpm = s.chars / (s.activeMs / 60_000.0)
+                    // С 06.12.2026 - по страницам подхода, без пролистанных.
+                    val cpm = when (val p = s.pages) {
+                        null -> s.chars / (s.activeMs / 60_000.0)
+                        else -> PageSpeed.pace(p, 10 * 60_000L) ?: return@mapNotNull null
+                    }
                     if (cpm > MAX_CPM) null else s.endAt to cpm * 60 / Stats.PAGE_CHARS
                 })
                 "listen_speed" -> award(f, ordered.mapNotNull { s ->

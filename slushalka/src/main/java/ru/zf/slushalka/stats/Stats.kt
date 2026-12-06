@@ -43,6 +43,12 @@ object Stats {
      */
     const val AUDIO_CHARS_PER_HOUR = 58_000L
 
+    /**
+     * Быстрее этого подход целиком - листание, а не чтение: так же решают
+     * награды. Только для подходов до 06.12.2026, у новых сито постраничное.
+     */
+    const val OLD_MAX_CPM = 5000.0
+
     /** Итоги за что угодно: день, час суток, книгу, всё время. */
     class Totals {
         var listenMs = 0L
@@ -53,6 +59,15 @@ object Stats {
         /** Сколько знаков прочитано глазами и озвучкой. */
         var chars = 0L
         var readChars = 0L
+        /** Раскладка скорости страниц - из неё темп ([PageSpeed]). */
+        val pageSpeeds = HashMap<Int, PageSpeed.Bin>()
+        /**
+         * Подходы до 06.12.2026, у них раскладки нет: темп по ним - грубым
+         * ситом, целыми подходами (быстрее [OLD_MAX_CPM] - листали, короче
+         * минуты - не в счёт).
+         */
+        var oldChars = 0L
+        var oldMs = 0L
 
         val activeMs: Long get() = listenMs + readMs + aloudMs
         val textMs: Long get() = readMs + aloudMs
@@ -73,6 +88,13 @@ object Stats {
                     readMs += a
                     chars += (s.chars * frac).toLong()
                     readChars += (s.chars * frac).toLong()
+                    val p = s.pages
+                    if (p != null) {
+                        PageSpeed.merge(pageSpeeds, p, frac)
+                    } else if (s.chars > 0 && s.activeMs >= 60_000L && s.chars / (s.activeMs / 60_000.0) <= OLD_MAX_CPM) {
+                        oldChars += (s.chars * frac).toLong()
+                        oldMs += a
+                    }
                 }
                 Mode.ALOUD -> {
                     aloudMs += a
@@ -88,11 +110,21 @@ object Stats {
             coveredMs += o.coveredMs
             chars += o.chars
             readChars += o.readChars
+            PageSpeed.merge(pageSpeeds, o.pageSpeeds)
+            oldChars += o.oldChars
+            oldMs += o.oldMs
         }
 
-        /** Знаков в минуту глазами; меньше десяти минут чтения - оценке верить нельзя. */
+        /**
+         * Знаков в минуту глазами; меньше десяти минут честного чтения -
+         * оценке верить нельзя. По страницам ([PageSpeed], 06.12.2026), а пока
+         * постраничного чтения мало - по старым подходам грубым ситом. Раньше
+         * было просто «все знаки на всё время», и листание делало из человека
+         * скорочтеца.
+         */
         fun readCpm(minMs: Long = 10 * 60_000L): Double? =
-            if (readMs >= minMs && readChars > 0) readChars / (readMs / 60_000.0) else null
+            PageSpeed.pace(pageSpeeds, minMs)
+                ?: if (oldMs >= minMs && oldChars > 0) oldChars / (oldMs / 60_000.0) else null
 
         /** Страниц (по 1000 знаков) в час глазами. */
         fun readPagesPerHour(minMs: Long = 10 * 60_000L): Double? = readCpm(minMs)?.let { it * 60 / PAGE_CHARS }

@@ -851,7 +851,7 @@ class AppState(private val app: SlushalkaApp) {
      * (свои подходы этого устройства).
      */
     fun setKids(bookId: String, on: Boolean, retag: Boolean = false) {
-        app.positions.setKids(bookId, on)
+        app.positions.setKids(bookId, on, move = if (retag) 1 else 2)
         if (retag) app.journal.retag(bookId, on)
         bump()
         schedulePush(bookId)
@@ -923,10 +923,35 @@ class AppState(private val app: SlushalkaApp) {
                 val mark = app.journal.touchRev * 1_000_003L + app.journal.rev.value * 997L + _positionsRev.value
                 if (mark != last) {
                     last = mark
+                    runCatching { reconcileKids() }
                     runCatching { recomputeAwards() }
                 }
                 kotlinx.coroutines.withTimeoutOrNull(30_000L) { awardPoke.receive() }
             }
+        }
+    }
+
+    /**
+     * Отметка «Читаю детям» с другого устройства - и его выбор, что делать с
+     * прошлым (06.12.2026). Перенос подходов в детскую делался только там, где
+     * нажали: книгу отметили на телефоне, а вечера, читанные детям с планшета,
+     * так и остались своим чтением планшета - и тянули свой темп вниз. Теперь
+     * каждое устройство само переносит свои подходы так же. Для отметок,
+     * поставленных до 06.12.2026, выбор не записан: если прошлые подходы
+     * других устройств уже с отметкой - там перенесли, переносим и здесь.
+     * Повторный проход ничего не меняет: переносятся только несовпадающие.
+     */
+    private suspend fun reconcileKids() = withContext(Dispatchers.Default) {
+        val marked = app.positions.all().values.filter { it.kidsAt > 0 }
+        if (marked.isEmpty()) return@withContext
+        val others = app.journal.othersAll()
+        for (st in marked) {
+            val moved = when (st.kidsMove) {
+                1 -> true
+                2 -> false
+                else -> others.any { it.bookId == st.bookId && it.startAt < st.kidsAt && it.kids == st.kids }
+            }
+            app.journal.retag(st.bookId, st.kids, since = if (moved) 0L else st.kidsAt)
         }
     }
 

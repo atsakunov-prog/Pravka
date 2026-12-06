@@ -46,6 +46,12 @@ data class Session(
      * идут: вслух читают втрое медленнее, и темп смешался бы.
      */
     val kids: Boolean = false,
+    /**
+     * Чтение глазами: скорость каждой перелистнутой страницы раскладкой по
+     * полосам ([PageSpeed], 06.12.2026) - из неё темп, без листания и без
+     * брошенных страниц. null - подход записан до 06.12.2026, раскладки нет.
+     */
+    val pages: Map<Int, PageSpeed.Bin>? = null,
 ) {
     val spanMs: Long get() = (endAt - startAt).coerceAtLeast(0)
 
@@ -55,6 +61,7 @@ data class Session(
         .put("c", coveredMs).put("k", chars)
         .put("p0", fromPos).put("p1", toPos)
         .apply { if (kids) put("d", 1) }
+        .apply { pages?.let { put("h", PageSpeed.toJson(it)) } }
 
     companion object {
         fun fromJson(o: JSONObject) = Session(
@@ -68,6 +75,7 @@ data class Session(
             fromPos = o.optLong("p0"),
             toPos = o.optLong("p1"),
             kids = o.optInt("d") == 1,
+            pages = o.optJSONArray("h")?.let { PageSpeed.fromJson(it) },
         )
     }
 }
@@ -198,7 +206,10 @@ class Journal(context: Context) {
             s = null
         }
         if (s == null) {
-            open = Session(bookId, mode, startAt = now, endAt = now, fromPos = pos, toPos = pos, kids = kids)
+            open = Session(
+                bookId, mode, startAt = now, endAt = now, fromPos = pos, toPos = pos, kids = kids,
+                pages = if (mode == Mode.READ) emptyMap() else null,
+            )
             engaged = true
             lastEventAt = now
             dirty = true
@@ -228,12 +239,19 @@ class Journal(context: Context) {
             Mode.LISTEN -> if (delta in 1 until COVER_JUMP_MS) covered += delta
             Mode.READ, Mode.ALOUD -> if (delta in 1 until CHARS_JUMP) chars += delta
         }
+        // Скорость перелистнутой страницы - в раскладку темпа. Только если её
+        // время шло: страница дольше четырёх минут - читатель уходил, её знаки
+        // в «прочитано» идут, а в темп нет (раньше шли и в темп, без времени).
+        val pages = s.pages?.let { p ->
+            if (s.mode == Mode.READ && counted > 0 && delta in 1 until CHARS_JUMP) PageSpeed.add(p, delta, counted) else p
+        }
         return s.copy(
             endAt = maxOf(now, s.endAt),
             activeMs = s.activeMs + counted,
             coveredMs = covered,
             chars = chars,
             toPos = pos,
+            pages = pages,
         )
     }
 
@@ -256,6 +274,10 @@ class Journal(context: Context) {
         others.values.forEach { out.addAll(it) }
         return out
     }
+
+    /** Подходы других своих устройств - одним списком. */
+    @Synchronized
+    fun othersAll(): List<Session> = others.values.flatten()
 
     /** С каких ещё устройств есть подходы. */
     @Synchronized
@@ -311,15 +333,17 @@ class Journal(context: Context) {
      * только свои подходы: журналы других устройств - их хозяйство.
      */
     @Synchronized
-    fun retag(bookId: String, kids: Boolean): Boolean {
+    fun retag(bookId: String, kids: Boolean, since: Long = 0L): Boolean {
+        // [since] - только подходы, начатые с этой минуты: «только дальше» с
+        // другого устройства, которое узнало об отметке не сразу.
         var any = false
         for (i in closed.indices) {
-            if (closed[i].bookId == bookId && closed[i].kids != kids) {
+            if (closed[i].bookId == bookId && closed[i].kids != kids && closed[i].startAt >= since) {
                 closed[i] = closed[i].copy(kids = kids)
                 any = true
             }
         }
-        open?.takeIf { it.bookId == bookId && it.kids != kids }?.let {
+        open?.takeIf { it.bookId == bookId && it.kids != kids && it.startAt >= since }?.let {
             open = it.copy(kids = kids)
             any = true
         }

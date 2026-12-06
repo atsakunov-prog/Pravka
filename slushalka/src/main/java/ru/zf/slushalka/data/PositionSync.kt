@@ -261,7 +261,10 @@ class PositionSync(private val context: Context) {
                         }
                         put("finished", s.finished)
                         if (s.shelvedAt > 0) put("shelved", s.shelvedAt)
-                        if (s.kidsAt > 0) put("kids", JSONObject().put("on", s.kids).put("at", s.kidsAt))
+                        if (s.kidsAt > 0) {
+                            put("kids", JSONObject().put("on", s.kids).put("at", s.kidsAt)
+                                .apply { if (s.kidsMove != 0) put("move", s.kidsMove) })
+                        }
                         put("at", s.updatedAt)
                     })
                 }
@@ -292,6 +295,7 @@ class PositionSync(private val context: Context) {
                         shelvedAt = b.optLong("shelved"),
                         kids = b.optJSONObject("kids")?.optBoolean("on") ?: false,
                         kidsAt = b.optJSONObject("kids")?.optLong("at") ?: 0L,
+                        kidsMove = b.optJSONObject("kids")?.optInt("move") ?: 0,
                         updatedAt = b.optLong("at"),
                     )
                 }.toMap(),

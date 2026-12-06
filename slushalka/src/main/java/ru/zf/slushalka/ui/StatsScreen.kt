@@ -530,6 +530,7 @@ private fun PaceCard(r: Stats.Report, kids: Boolean) {
                         "${fmtInt(cpm.toInt())} зн./мин — ${fmtPages(cpm * 60 / Stats.PAGE_CHARS)} стр. в час, " +
                         "страница (1000 знаков) за ${formatClockShort(perPage)}."
                 )
+                add("Темп — по перелистнутым страницам: пролистанное и страницы, оставленные дольше четырёх минут, не в счёт.")
             } else if (r.all.readMs > 0) {
                 add("Темп чтения прояснится после десяти минут с книгой.")
             }

@@ -56,6 +56,14 @@ data class BookState(
      */
     val kids: Boolean = false,
     val kidsAt: Long = 0,
+    /**
+     * Что сделали с прошлым, когда ставили отметку (06.12.2026): 1 - перенесли
+     * в детскую (или обратно), 2 - «только дальше», 0 - отметка старше, выбор
+     * не записан. Едет вместе с отметкой: другое устройство переносит свои
+     * подходы так же - иначе вечера, читанные детям с планшета, оставались
+     * своим чтением, хотя на телефоне их перенесли.
+     */
+    val kidsMove: Int = 0,
 ) {
     /** Отложена рукой и с тех пор не тронута. */
     val shelved: Boolean get() = shelvedAt > 0 && shelvedAt >= maxOf(listenAt, readAt)
@@ -81,6 +89,7 @@ data class BookState(
         .put("shelved", shelvedAt)
         .put("kids", kids)
         .put("kidsAt", kidsAt)
+        .put("kidsMove", kidsMove)
         .put("history", JSONArray().apply {
             history.forEach { put(JSONObject().put("abs", it.absMs).put("at", it.at)) }
         })
@@ -107,6 +116,7 @@ data class BookState(
                 shelvedAt = o.optLong("shelved"),
                 kids = o.optBoolean("kids"),
                 kidsAt = o.optLong("kidsAt"),
+                kidsMove = o.optInt("kidsMove"),
                 history = (0 until h.length()).map {
                     val m = h.getJSONObject(it)
                     Mark(m.optLong("abs"), m.optLong("at"))
@@ -149,7 +159,7 @@ fun mergeStates(local: BookState, remote: BookState): Pair<BookState, Merged> {
     }
     if (remote.updatedAt > local.updatedAt) s = s.copy(finished = remote.finished)
     if (shelvedNews) s = s.copy(shelvedAt = remote.shelvedAt)
-    if (kidsNews) s = s.copy(kids = remote.kids, kidsAt = remote.kidsAt)
+    if (kidsNews) s = s.copy(kids = remote.kids, kidsAt = remote.kidsAt, kidsMove = remote.kidsMove)
     s = s.copy(updatedAt = maxOf(local.updatedAt, remote.updatedAt, s.listenAt, s.readAt))
     return s to Merged(listen, read, local)
 }
@@ -180,6 +190,7 @@ fun mergeCopies(into: BookState, from: BookState, fromAnchors: Boolean): BookSta
         shelvedAt = maxOf(into.shelvedAt, from.shelvedAt),
         kids = if (from.kidsAt > into.kidsAt) from.kids else into.kids,
         kidsAt = maxOf(into.kidsAt, from.kidsAt),
+        kidsMove = if (from.kidsAt > into.kidsAt) from.kidsMove else into.kidsMove,
         updatedAt = maxOf(into.updatedAt, from.updatedAt, s.updatedAt),
     )
     return s
@@ -249,6 +260,7 @@ class PositionStore(context: Context) {
             // стирать её не должен.
             kids = prev?.kids ?: state.kids,
             kidsAt = prev?.kidsAt ?: state.kidsAt,
+            kidsMove = prev?.kidsMove ?: state.kidsMove,
         )
         if (listened) lastBookId = state.bookId
         persist()
@@ -342,11 +354,11 @@ class PositionStore(context: Context) {
 
     /** «Читаю детям» - и снять. Время новое: отметка едет на другие устройства. */
     @Synchronized
-    fun setKids(bookId: String, on: Boolean) {
+    fun setKids(bookId: String, on: Boolean, move: Int = 0) {
         val s = states[bookId] ?: BookState(bookId)
         if (s.kids == on) return
         val now = System.currentTimeMillis()
-        states[bookId] = s.copy(kids = on, kidsAt = now, updatedAt = now)
+        states[bookId] = s.copy(kids = on, kidsAt = now, kidsMove = move, updatedAt = now)
         persist()
     }
 
