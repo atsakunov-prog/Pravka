@@ -50,7 +50,10 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `ServerVoice.kt` (дверь панели «Книги» `/api/golos/…` логином облака книг,
     поток PCM в `AudioTrack`, подсветка по `X-Map`; `ReadAloud.speakServer`,
     сбой — `serverFailed` дочитывает синтезом телефона; `Prefs.ttsServer/
-    ttsServerVoice/ttsServerUrl`; спецификация — README, «Голос сервера»).
+    ttsServerVoice/ttsServerUrl`; спецификация — README, «Голос сервера»;
+    06.12.2026: темп с мини-плеера — `Listening.setSpeed` + `MiniSpeed`,
+    «Голос просыпается» на холодном сервере — `State.waking`, «Слушать» с
+    карточки — с `openedAt` читалки, не с показанной страницы).
     Отладочная сборка пускает http к `10.0.2.2` (`src/debug`) — проверка на
     эмуляторе против копии сервера на компе. Оба синтезатора
     (`ReadAloud`, `Speaker`) заводятся по требованию и отпускаются тишиной:

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,6 +115,39 @@ fun MiniPlayer(
                     app.listening.paragraph(+1)
                 }
                 MiniKey(Glyphs.SkipNext, "Глава вперёд", "глава", enabled = n.chapters) { app.listening.chapter(+1) }
+                MiniSpeed(n.speed) { app.listening.setSpeed(it) }
+            }
+        }
+    }
+}
+
+/** Темпы в меню мини-плеера: мельче 0,1 на ходу не различить, выше двух голос не разобрать. */
+private val MINI_SPEEDS = listOf(0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 1.75f, 2.0f)
+
+/** Темп числом; тап - список темпов (06.12.2026: раньше у голоса темп был только в настройках). */
+@Composable
+private fun MiniSpeed(speed: Float, onPick: (Float) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            SpeedButton(speed, size = 36.dp) { open = true }
+            Text("темп", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MINI_SPEEDS.forEach { v ->
+                val here = kotlin.math.abs(v - speed) < 0.01f
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            formatSpeed(v),
+                            fontWeight = if (here) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        onPick(v)
+                    },
+                )
             }
         }
     }

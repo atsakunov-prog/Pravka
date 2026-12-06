@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import ru.zf.slushalka.SlushalkaApp
 import ru.zf.slushalka.speech.ReadAloud
 
@@ -38,6 +39,8 @@ class Listening(private val app: SlushalkaApp) {
         val chapters: Boolean,
         /** Пересказ «за N минут»; 0 - книга. */
         val retell: Int,
+        /** Темп: у записи - скорость плеера, у голоса - темп озвучки (настройки, «Озвучка»). */
+        val speed: Float = 1f,
     )
 
     /** Запись закрыли крестиком: книга стоит на паузе, полоски нет до следующего пуска. */
@@ -75,6 +78,7 @@ class Listening(private val app: SlushalkaApp) {
             bookId = id,
             title = app.state.bookById(id)?.title ?: rs.title,
             line = when {
+                rs.preparing && rs.waking -> "Голос просыпается — до двух минут…"
                 rs.preparing -> "Готовлю голос…"
                 rs.retell > 0 -> "Книга за ${rs.retell} минут · ${(rs.share * 100).toInt()}%"
                 else -> rs.chapter.ifBlank { "Голос сервера" }
@@ -85,6 +89,7 @@ class Listening(private val app: SlushalkaApp) {
             paragraphs = true,
             chapters = rs.retell == 0 && app.readAloud.hasChapters(),
             retell = rs.retell,
+            speed = rs.rate,
         )
     }
 
@@ -103,6 +108,7 @@ class Listening(private val app: SlushalkaApp) {
             paragraphs = recordText(id) != null,
             chapters = (app.state.bookById(id)?.files?.size ?: 0) > 1 || recordText(id)?.first?.chapters?.size?.let { it > 1 } == true,
             retell = 0,
+            speed = speed,
         )
     }
 
@@ -141,6 +147,23 @@ class Listening(private val app: SlushalkaApp) {
         when (n.kind) {
             Kind.VOICE -> app.readAloud.chapter(delta)
             Kind.RECORD -> recordChapter(n.bookId, delta)
+        }
+    }
+
+    /**
+     * Темп прямо с мини-плеера (06.12.2026, владелец: «очень быстрый голос, я не
+     * успеваю… мне нужно 0,9»): раньше темп голоса жил только в настройках.
+     * Голосу - тот же темп, что в настройках «Озвучка», и он запоминается;
+     * записи - скорость плеера этой книги, как в его окне «Скорость».
+     */
+    fun setSpeed(speed: Float) {
+        val n = now.value ?: return
+        when (n.kind) {
+            Kind.VOICE -> {
+                app.readAloud.setRate(speed)
+                app.scope.launch { app.settings.setTtsRate(speed) }
+            }
+            Kind.RECORD -> app.player.setSpeed(speed)
         }
     }
 

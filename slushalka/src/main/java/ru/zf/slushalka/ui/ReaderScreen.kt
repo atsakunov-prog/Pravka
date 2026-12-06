@@ -222,6 +222,9 @@ fun ReaderScreen(
     var shownEnd by remember { mutableIntStateOf(0) }
     var place by remember { mutableStateOf<Int?>(null) }
     var target by remember { mutableStateOf<Int?>(null) }
+    // Место, на котором книга открылась (после сверки по звуку), - с него
+    // начинает «Слушать» с карточки. null - место ещё не решено.
+    var openedAt by remember(book?.id) { mutableStateOf<Int?>(null) }
     var highlightRange by remember { mutableStateOf<IntRange?>(null) }
     val highlight = remember { androidx.compose.animation.core.Animatable(0f) }
 
@@ -476,11 +479,15 @@ fun ReaderScreen(
         offset = start.offset
         target = start.offset
         place = start.offset
-        if (!start.fromAudio) return@LaunchedEffect
+        if (!start.fromAudio) {
+            openedAt = start.offset
+            return@LaunchedEffect
+        }
 
         working = "Слушаю оригинал…"
         val result = state.refineReading()
         working = null
+        openedAt = (result as? AppState.Refine.Found)?.charOffset ?: start.offset
         when (result) {
             is AppState.Refine.Found -> {
                 target = result.charOffset
@@ -614,10 +621,17 @@ fun ReaderScreen(
         }
     }
 
-    // «Слушать» с полки у книги без записи: голос начинает, как только встало место.
+    // «Слушать» с карточки у книги без записи: голос начинает с места, где
+    // книгу открыли, - а не с того, что сейчас на экране (06.12.2026). Раньше
+    // ждали первой показанной страницы и брали её верх, а у книги, разбитой
+    // целиком, пейджер на кадр встаёт на первую страницу и только потом
+    // листает к месту: голос шёл с титула (автор, название) и уводил за
+    // собой место чтения. Страница не нужна вовсе: читалка сама листает за
+    // голосом.
     val voiceRequest by state.voiceRequest.collectAsState()
-    LaunchedEffect(voiceRequest, shownEnd) {
-        if (shownEnd > 0 && state.takeVoiceRequest(bk.id)) listenHere()
+    LaunchedEffect(voiceRequest, openedAt) {
+        val at = openedAt ?: return@LaunchedEffect
+        if (state.takeVoiceRequest(bk.id)) listenHere(at)
     }
 
     LaunchedEffect(offset, shownEnd, place) {

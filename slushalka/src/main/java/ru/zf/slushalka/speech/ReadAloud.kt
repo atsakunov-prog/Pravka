@@ -71,6 +71,8 @@ class ReadAloud(private val app: SlushalkaApp) {
         val server: Boolean = false,
         /** Голос сервера готовится: первое слово ещё не пришло. */
         val preparing: Boolean = false,
+        /** И модель на сервере только грузится - ждать дольше обычного (до двух минут). */
+        val waking: Boolean = false,
         /**
          * Читается не книга, а её пересказ «за N минут» из разбора (29.11.2026,
          * владелец: «прослушать книгу за 15, 30, 60 минут»); 0 - книга. Место
@@ -543,7 +545,7 @@ class ReadAloud(private val app: SlushalkaApp) {
         requestFocus()
         ContextCompat.startForegroundService(app, Intent(app, ReadAloudService::class.java))
         _state.value = _state.value.copy(
-            active = true, speaking = true, error = null, server = true, preparing = true,
+            active = true, speaking = true, error = null, server = true, preparing = true, waking = false,
             charOffset = piece.start,
             range = null,
             chapter = t.chapterAt(piece.start)?.title.orEmpty(),
@@ -567,7 +569,11 @@ class ReadAloud(private val app: SlushalkaApp) {
                 }
 
                 override fun onPreparing(on: Boolean) {
-                    if (gen == generation) _state.value = _state.value.copy(preparing = on)
+                    if (gen == generation) _state.value = _state.value.copy(preparing = on, waking = on && _state.value.waking)
+                }
+
+                override fun onWaking() {
+                    if (gen == generation && _state.value.preparing) _state.value = _state.value.copy(waking = true)
                 }
             },
         )
@@ -595,7 +601,7 @@ class ReadAloud(private val app: SlushalkaApp) {
         val s = _state.value
         if (s.charOffset != from0 || s.range != from0..to0 || !s.speaking || s.preparing) {
             _state.value = s.copy(
-                speaking = true, preparing = false,
+                speaking = true, preparing = false, waking = false,
                 charOffset = from0, range = from0..to0,
                 chapter = t.chapterAt(from0)?.title.orEmpty(),
             )

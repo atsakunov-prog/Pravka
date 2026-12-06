@@ -128,6 +128,9 @@ internal fun BookCard(
     val c = MaterialTheme.colorScheme
     var askRemove by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onBack)
+    // Книгу без записи читает голос сервера: пусть он просыпается уже сейчас,
+    // пока смотрят карточку, а не по нажатию «Слушать» (06.12.2026).
+    LaunchedEffect(book.id) { if (!book.hasAudio && onListen != null) app.readAloud.warmServer() }
 
     // Подложка шапки - цветом обложки: карточка узнаётся с первого взгляда.
     val tone by produceState<Color?>(null, book.id) {

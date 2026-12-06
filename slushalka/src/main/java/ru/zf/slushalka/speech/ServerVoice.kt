@@ -56,6 +56,11 @@ class ServerVoice(private val settings: Settings) {
         fun onFailed(message: String, retry: Boolean)
         /** Сервер готовит голос (первое слово ещё не пришло) - для строки «Готовлю голос…». */
         fun onPreparing(on: Boolean)
+        /**
+         * Модели на сервере ещё нет, она грузится с диска - от 15 секунд до двух минут (06.12.2026:
+         * без этой строки «Готовлю голос…» висело две минуты, и казалось, что всё сломалось).
+         */
+        fun onWaking() {}
     }
 
     /** Абзацы по запросу: null - книга кончилась. */
@@ -234,7 +239,10 @@ class ServerVoice(private val settings: Settings) {
                     if (!r.isSuccessful) {
                         return fail(errorOf(body, r.code), retry = false)
                     }
-                    sid = JSONObject(body).getString("id")
+                    val o = JSONObject(body)
+                    sid = o.getString("id")
+                    // Каким сервер застал движок: «нет» или «загружается» - первое слово не скоро.
+                    if (o.optString("engine") in COLD) main.post { if (!dead.get()) listener.onWaking() }
                 }
             } catch (e: IOException) {
                 return fail("нет связи с сервером", retry = false)
@@ -396,6 +404,8 @@ class ServerVoice(private val settings: Settings) {
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val POISON = Packet(ByteArray(0), -1, 0, 0)
+        /** Состояния движка в ответе на start, при которых модель ещё грузится. */
+        private val COLD = setOf("нет", "загружается")
         const val RATE = 24_000
         private const val BYTES_PER_SEC = RATE * 2.0
         private const val TICK_MS = 150L
