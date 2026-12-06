@@ -511,7 +511,7 @@ private fun MainButton(text: String, icon: ImageVector, primary: Boolean, modifi
     else OutlinedButton(onClick = onClick, modifier = modifier.height(52.dp), content = content)
 }
 
-/** «4:20» - сколько читать, как в колонтитуле читалки. */
+/** «4ч 20м» - сколько читать, как в колонтитуле читалки. */
 private fun clockOf(ms: Long): String = minutesLabel(ms / 60_000.0)
 
 /** Темп человека из журнала - для «за сколько прочту». */
@@ -523,6 +523,9 @@ private data class Pace(
     /** Сколько в обычный день с книгой (за четыре недели) уходит на чтение и на слушание. */
     val readPerDay: Long,
     val listenPerDay: Long,
+    /** Сколько эту книгу уже читали глазами и слушали - по журналу, со всех устройств. */
+    val bookReadMs: Long,
+    val bookListenMs: Long,
 )
 
 /**
@@ -562,6 +565,8 @@ private fun ReadTimeBlock(
                     rate = r.listenRate,
                     readPerDay = if (readDays.isEmpty()) 0L else readDays.sumOf { it.readMs } / readDays.size,
                     listenPerDay = if (listenDays.isEmpty()) 0L else listenDays.sumOf { it.listenMs } / listenDays.size,
+                    bookReadMs = app.journal.spentOn(book.id, kids, ru.zf.slushalka.stats.Mode.READ),
+                    bookListenMs = app.journal.spentOn(book.id, kids, ru.zf.slushalka.stats.Mode.LISTEN),
                 )
             }.getOrNull()
         }
@@ -598,6 +603,10 @@ private fun ReadTimeBlock(
             else append("≈ ${clockOf(totalMs)}")
             if (days != null) append(" · $days ${dayWord(days)} по ${formatSpan(perDay)}")
         }
+        // Сколько уже ушло на книгу по факту - не прикидка, а журнал.
+        p?.bookReadMs?.takeIf { it >= 60_000L }?.let {
+            lines += (if (kids) "Уже читали " else "Уже читал ") + formatSpan(it)
+        }
         note = if (own != null) "Темп - свой: ${fmtInt(own.toInt())} зн./мин" + (if (kids) " вслух детям." else ".")
         else "Темп - обычный (${fmtInt(cpm.toInt())} зн./мин): свой появится после десяти минут чтения."
         if (st.textChars <= 0) note += " Объём прикинут по файлу - точнее станет, когда книгу откроешь."
@@ -622,6 +631,9 @@ private fun ReadTimeBlock(
                     val d = Math.ceil(real.toDouble() / perDay).toInt().coerceAtLeast(1)
                     append(" · $d ${dayWord(d)} по ${formatSpan(perDay)}")
                 }
+            }
+            p?.bookListenMs?.takeIf { it >= 60_000L }?.let {
+                lines += (if (kids) "Уже слушали " else "Уже слушал ") + formatSpan(it)
             }
         }
     }

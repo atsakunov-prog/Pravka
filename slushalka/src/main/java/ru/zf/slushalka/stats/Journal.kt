@@ -332,6 +332,16 @@ class Journal(context: Context) {
         return true
     }
 
+    /**
+     * Сколько книгу на самом деле читали ([Mode.READ]) или слушали
+     * ([Mode.LISTEN]) - со всех своих устройств, в своей или детской
+     * статистике. Для «уже читал 3ч 20м» (06.12.2026, владелец: «надо ещё
+     * показывать, сколько по факту читал»). Идущий подход - тоже в счёт.
+     */
+    @Synchronized
+    fun spentOn(bookId: String, kids: Boolean, mode: Mode): Long =
+        everywhere().filter { it.bookId == bookId && it.kids == kids && it.mode == mode }.sumOf { it.activeMs }
+
     /** Сколько времени у книги в своём журнале - для вопроса «перенести?». */
     @Synchronized
     fun activeOf(bookId: String, kids: Boolean): Long =

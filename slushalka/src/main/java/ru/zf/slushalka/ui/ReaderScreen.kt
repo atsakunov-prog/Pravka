@@ -1312,6 +1312,22 @@ fun ReaderScreen(
                                     modifier = Modifier.padding(horizontal = 6.dp),
                                 )
                             }
+                            // Сколько уже читал эту книгу - по журналу, со всех
+                            // устройств (06.12.2026, владелец: «надо ещё показывать,
+                            // сколько по факту читал»). Отдельной строкой: в строку
+                            // «до конца главы» на телефоне не влезает.
+                            val soFar = remember(offset, kidsBook) {
+                                app.journal.spentOn(bk.id, kidsBook, ru.zf.slushalka.stats.Mode.READ)
+                            }
+                            if (soFar >= 60_000L) {
+                                Text(
+                                    (if (kidsBook) "уже читали детям " else "уже читал ") + formatSpan(soFar),
+                                    color = palette.dim,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
                             // Четыре кнопки без повторов (Ч3): слушать (запись или голос
                             // сервера - одной кнопкой), спросить, справочник (вместе с
                             // разбором), заметки (там же - «заметка о странице»).
@@ -1789,7 +1805,7 @@ internal fun pagesBetween(starts: IntArray, from: Int, to: Int): Int {
 }
 
 /**
- * Строка колонтитула «глава 0:06 · книга 4:10» (05.12.2026): от начала
+ * Строка колонтитула «глава 6м · книга 4ч 10м» (05.12.2026): от начала
  * страницы [at] до конца главы и книги по своему темпу ([cpm], у детской
  * книги - детскому). Темпа ещё нет - страницами, если книга разбита целиком;
  * нет и разбивки - пусто. У детской книги впереди «детям»: видно, в какую
@@ -1809,7 +1825,7 @@ internal fun leftLine(t: BookText, at: Int, starts: IntArray?, cpm: Double?, kid
     if (speed != null) {
         val ch = (chapterEnd - at) / speed
         val bk = (t.length - at) / speed
-        // Часы:минуты (05.12.2026, владелец: «не 3 ч 54 мин, а 3:54»).
+        // «4ч 10м» (06.12.2026, владелец: «давай все же формат такой: 8ч 20м»).
         chapter = if (hasChapters) ("глава " + minutesLabel(ch)) to ("гл. " + minutesLabel(ch)) else null
         book = ("книга " + minutesLabel(bk)) to ("кн. " + minutesLabel(bk))
     } else if (starts != null) {

@@ -395,16 +395,14 @@ fun batteryNow(context: android.content.Context): Int? = runCatching {
     bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
 }.getOrNull()
 
-/** Минуты по-человечески: «12 мин», «1 ч 05 мин», «5 ч». */
 /**
- * Сколько читать - часами и минутами, как на часах: «3:54», «0:12»
- * (05.12.2026, владелец: «не 3 ч 54 мин, а 3:54, как чч:мм»). Меньше
- * минуты не бывает: последняя страница - это «0:01», а не ноль.
+ * Сколько читать: «8ч 20м», «12м» (06.12.2026, владелец: «давай все же формат
+ * такой: 8ч 20м»; до того день побыло «8:20», ещё раньше - «8 ч 20 мин»).
+ * Тот же вид, что у всех длительностей ([formatSpan]), но минуты
+ * округляются, а меньше минуты не бывает: последняя страница - это «1м», а
+ * не ноль.
  */
-fun minutesLabel(min: Double): String {
-    val m = min.roundToLong().coerceAtLeast(1)
-    return "${m / 60}:${"%02d".format(m % 60)}"
-}
+fun minutesLabel(min: Double): String = hoursMinutes(min.roundToLong().coerceAtLeast(1))
 
 private val BAR_SHAPE = RoundedCornerShape(18.dp)
 

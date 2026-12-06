@@ -9,16 +9,26 @@ fun formatClock(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
-/** «3 ч 24 м» - для длительностей, где секунды только мешают. */
+/**
+ * «8ч 20м» - для длительностей, где секунды только мешают. Один вид на всё
+ * приложение (06.12.2026, владелец: «давай все же формат такой: 8ч 20м»):
+ * остаток книги, статистика, карточка. Между часами и минутами - неразрывный
+ * пробел, чтобы «8ч» и «20м» не разъезжались по строкам.
+ */
 fun formatSpan(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
+    if (total < 60) return "меньше минуты"
+    return hoursMinutes(total / 60)
+}
+
+/** Минуты целиком - «8ч 20м», «8ч», «20м». */
+fun hoursMinutes(minutes: Long): String {
+    val h = minutes / 60
+    val m = minutes % 60
     return when {
-        h > 0 && m > 0 -> "$h ч $m м"
-        h > 0 -> "$h ч"
-        m > 0 -> "$m мин"
-        else -> "меньше минуты"
+        h > 0 && m > 0 -> "${h}ч\u00A0${m}м"
+        h > 0 -> "${h}ч"
+        else -> "${m}м"
     }
 }
 
