@@ -1,22 +1,16 @@
 package ru.zf.slushalka
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import ru.zf.slushalka.data.BookState
-import ru.zf.slushalka.data.PositionSync
-import ru.zf.slushalka.data.WebPlace
 
 /**
- * Веб «Книг» и Слушалка (14.10.2026): ссылка «Открыть в Слушалке», пересадка в Jellyfin и место из веба.
- * Место - самое главное: здесь проверяется, что место веба берётся, только если оно новее своего.
+ * Веб «Книг» и Слушалка (14.10.2026): ссылка «Открыть в Слушалке» и пересадка в Jellyfin. Места веба Слушалка
+ * не берёт (08.12.2026), поэтому здесь только ссылки.
  */
 class WebLinkTest {
 
     private val folder = "Борис Акунин - 4 - Между Европой и Азией. Семнадцатый век"
-    private val id = "Books/$folder"
 
     // --- ссылки -------------------------------------------------------------------------------------------
 
@@ -55,65 +49,5 @@ class WebLinkTest {
         // Запасной адрес - только https: javascript:, file: и прочее не открываем
         assertEquals(DeepLink.Link.App("jellyfin", "org.jellyfin.mobile", null),
             DeepLink.parse("slushalka://app?id=JELLYFIN&url=javascript%3Aalert(1)"))
-    }
-
-    // --- место веба ---------------------------------------------------------------------------------------
-
-    /** Ровно то, что пишет сервер (booksorter\reader.py, _publish). */
-    private val serverFile = """
-        {"v": 2, "profile": "Саша", "device": "веб", "at": 1791928303970, "by": "читалка в вебе «Книг»",
-         "books": {"$folder": {"read": {"char": 90000, "of": 638628, "at": 1791928303969}, "finished": false, "at": 1791928303969}}}
-    """.trimIndent()
-
-    @Test
-    fun serverFileReadsAsPlaces() {
-        val r = PositionSync.parsePlaces(serverFile)!!
-        assertEquals("Саша", r.profile)
-        assertEquals("веб", r.device)
-        val s = r.states.getValue(folder)
-        assertEquals(90000, s.readChar)
-        assertEquals(638628, s.textChars)
-        assertEquals(0L, s.listenAt)
-        assertEquals("_Веб/места-Саша.json", WebPlace.path("Саша"))
-    }
-
-    private fun web(char: Int, at: Long, of: Int = 638628) = BookState(folder, readChar = char, textChars = of, readAt = at, updatedAt = at)
-
-    @Test
-    fun newerIsTakenSilently() {
-        val here = BookState(id, readChar = 20000, textChars = 638628, readAt = 100, listenAt = 50, updatedAt = 100)
-        val got = WebPlace.fresher(mapOf(folder to web(90000, 200)), { "Books/$it" }, { here }, { true }).single()
-        assertEquals(id, got.bookId)
-        assertEquals(90000, got.readChar)
-        assertEquals(200L, got.readAt)
-        // Слияние берёт его как место чтения - и только его: запись не трогается
-        val merged = ru.zf.slushalka.data.mergeStates(here, got)
-        assertEquals(90000, merged.first.readChar)
-        assertTrue(merged.second.read)
-        assertFalse(merged.second.listen)
-    }
-
-    @Test
-    fun olderThanOwnReadingIsSkipped() {
-        val here = BookState(id, readChar = 20000, textChars = 638628, readAt = 300, updatedAt = 300)
-        assertTrue(WebPlace.fresher(mapOf(folder to web(90000, 200)), { "Books/$it" }, { here }, { true }).isEmpty())
-    }
-
-    @Test
-    fun neverOpenedHereTakesWebPlace() {
-        val got = WebPlace.fresher(mapOf(folder to web(5000, 200)), { "Books/$it" }, { BookState(it) }, { true })
-        assertEquals(5000, got.single().readChar)
-        // Без знака (-1) место веба - не место
-        assertTrue(WebPlace.fresher(mapOf(folder to web(-1, 200)), { "Books/$it" }, { BookState(it) }, { true }).isEmpty())
-        // Книги нет ни на полке, ни на сервере - не берём
-        assertTrue(WebPlace.fresher(mapOf(folder to web(5000, 200)), { "Books/$it" }, { BookState(it) }, { false }).isEmpty())
-    }
-
-    @Test
-    fun otherEditionByShare() {
-        // На телефоне свой fb2 вдвое длиннее: середина книги - середина и здесь
-        assertEquals(500_000, WebPlace.charHere(web(250_000, 200, of = 500_000), localChars = 1_000_000))
-        // Издание то же (разница меньше 2 %) - знак как есть
-        assertEquals(250_000, WebPlace.charHere(web(250_000, 200, of = 500_000), localChars = 505_000))
     }
 }

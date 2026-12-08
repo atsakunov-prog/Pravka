@@ -1648,9 +1648,6 @@ class AppState(private val app: SlushalkaApp) {
             }
         }
 
-        // Место веба - после своих: сравнивается уже со слитым свежим своим.
-        pullWebPlace(p)
-
         bump()
         // Вопросы и пометки - отдельно и после: места нужны сразу, а эти файлы
         // потолще и ждать их незачем.
@@ -1718,31 +1715,6 @@ class AppState(private val app: SlushalkaApp) {
             app.cloud.getText("$dir/${item.name}").getOrNull()?.let {
                 if (PositionSync.isPlaces(item.name)) PositionSync.parsePlaces(it) else PositionSync.parseRemote(it)
             }
-        }
-    }
-
-    /**
-     * Место из читалки в вебе «Книг»: файл `_Веб/места-<имя>.json` в корне домашней библиотеки (пишет сервер,
-     * здесь только читается). Место новее здешнего берётся молча, как место своего устройства (08.12.2026; до
-     * того спрашивали строкой «продолжить?», и устройство после перерыва спрашивало про давние книги).
-     * Только у домашней библиотеки (есть оглавление сервера) и только когда места и так ездят через облако.
-     */
-    private suspend fun pullWebPlace(p: Settings.Prefs) {
-        if (!p.cloudReady || !p.cloudSync || p.profile.isBlank() || app.server.index.value == null) return
-        val text = app.cloud.getText(ru.zf.slushalka.data.WebPlace.path(p.profile)).getOrNull() ?: return
-        val remote = PositionSync.parsePlaces(text) ?: return
-        if (!remote.profile.equals(p.profile, ignoreCase = true)) return
-        val fresher = ru.zf.slushalka.data.WebPlace.fresher(
-            web = remote.states,
-            canonical = ::canonicalOf,
-            local = { app.positions.get(it) },
-            exists = { bookById(it) != null },
-        )
-        for (st in fresher) {
-            val m = app.positions.merge(st.bookId, st)
-            if (!m.read) continue
-            val now = app.positions.get(st.bookId)
-            if (readerVisible && _current.value?.id == st.bookId && now.readChar >= 0) _readJump.value = now.readChar
         }
     }
 
