@@ -486,36 +486,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Место книги приехало с другого своего устройства: строка поверх
-            // любого экрана - взяли самое свежее, а если здешнее было вернее,
-            // «Вернуть».
-            val moved by state.moved.collectAsState()
-            // Место из веба «Книг» - вопросом «продолжить?», молча не берётся. Обе строки - столбиком внизу.
-            val webOffer by state.webOffer.collectAsState()
-            if (moved != null || webOffer != null) {
-                androidx.compose.foundation.layout.Column(
-                    Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
-                ) {
-                    webOffer?.let { o ->
-                        WebOfferBar(
-                            o,
-                            onYes = {
-                                val id = state.acceptWebOffer()
-                                val book = id?.let(state::bookById)
-                                // Продолжают читать: книга - читалкой, на месте веба (ушла на диск выше).
-                                if (book != null && book.hasText) {
-                                    if (current?.id != book.id) openBook(book)
-                                    app.player.pauseForAsking()
-                                    screen = Screen.READER
-                                }
-                            },
-                            onNo = { state.declineWebOffer() },
-                        )
-                    }
-                    moved?.let { m -> MovedBar(m, Modifier) }
-                }
-            }
-
             // Новая награда за чтение (05.12.2026): плашка сверху поверх любого
             // экрана, «Ура» или «Закрыть».
             ru.zf.slushalka.ui.AwardBanner(app, Modifier.align(androidx.compose.ui.Alignment.TopCenter))
@@ -544,82 +514,6 @@ class MainActivity : ComponentActivity() {
                     quote = askQuote,
                     handsFree = askHandsFree,
                 )
-            }
-        }
-    }
-
-    /**
-     * «Место с Boox»: что приехало и откуда, «Вернуть» - здешнее. Сама гаснет
-     * через десять секунд: место уже взято, строка - только известие.
-     */
-    @Composable
-    private fun MovedBar(m: ru.zf.slushalka.ui.AppState.Moved, modifier: Modifier) {
-        LaunchedEffect(m) {
-            kotlinx.coroutines.delay(10_000)
-            app.state.dismissMoved()
-        }
-        val where = buildList {
-            if (m.listen) add("звук ${ru.zf.slushalka.ui.formatClock(m.now.absMs)}")
-            if (m.read && m.now.readChar >= 0) add("стр. ${ru.zf.slushalka.data.PageCounts.pageOf(m.now.bookId, m.now.readChar, m.now.textChars).first}")
-        }.joinToString(", ")
-        val at = maxOf(if (m.listen) m.now.listenAt else 0L, if (m.read) m.now.readAt else 0L)
-        androidx.compose.material3.Surface(
-            modifier = modifier
-                .padding(horizontal = 12.dp, vertical = 16.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 6.dp,
-        ) {
-            androidx.compose.foundation.layout.Row(
-                Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.Text(
-                    "«${m.title}»: место с ${m.device} - $where" +
-                        if (at > 0) " (${ru.zf.slushalka.ui.formatAgo(at)})" else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 3,
-                )
-                androidx.compose.material3.TextButton(onClick = { app.state.undoMoved() }) {
-                    androidx.compose.material3.Text("Вернуть", color = MaterialTheme.colorScheme.inversePrimary)
-                }
-            }
-        }
-    }
-
-    /**
-     * «В вебе дочитал до стр. N - продолжить?» Сама не гаснет: это вопрос, а не известие, и молча место не
-     * меняется. «Нет» - здешнее верное, про это место веба больше не спросим.
-     */
-    @Composable
-    private fun WebOfferBar(o: ru.zf.slushalka.ui.AppState.WebOffer, onYes: () -> Unit, onNo: () -> Unit) {
-        val page = ru.zf.slushalka.data.PageCounts.pageOf(o.bookId, o.char, o.textChars).first
-        val share = if (o.textChars > 0) " (${(o.char * 100L / o.textChars).coerceIn(0, 100)}%)" else ""
-        androidx.compose.material3.Surface(
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 6.dp,
-        ) {
-            androidx.compose.foundation.layout.Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {
-                androidx.compose.material3.Text(
-                    "«${o.title}»: в вебе дочитал до стр. $page$share - ${ru.zf.slushalka.ui.formatAgo(o.at)}. Продолжить отсюда?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 4,
-                )
-                androidx.compose.foundation.layout.Row(
-                    Modifier.align(androidx.compose.ui.Alignment.End),
-                ) {
-                    androidx.compose.material3.TextButton(onClick = onNo) {
-                        androidx.compose.material3.Text("Нет, здесь вернее", color = MaterialTheme.colorScheme.inversePrimary)
-                    }
-                    androidx.compose.material3.TextButton(onClick = onYes) {
-                        androidx.compose.material3.Text("Продолжить", color = MaterialTheme.colorScheme.inversePrimary)
-                    }
-                }
             }
         }
     }

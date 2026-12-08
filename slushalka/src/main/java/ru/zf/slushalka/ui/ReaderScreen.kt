@@ -1120,6 +1120,7 @@ fun ReaderScreen(
                     ink = ink,
                     keyTurn = keyTurn,
                     instant = eink,
+                    swipe = prefs.readerSwipeOn,
                     taps = prefs.readerTaps,
                     onCorner = ::toggleBookmark,
                     onWhole = { starts ->

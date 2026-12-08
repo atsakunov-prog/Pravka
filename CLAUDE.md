@@ -114,7 +114,10 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `MaterialTheme.colorScheme` внутри `PaperSheet`, не до него).
   - Читалка во весь экран (`readerFullscreen`), своя яркость
     (`readerBrightness`), насыщенность (`readerWeight`), зоны тапа
-    (`readerTaps`, `tapZone`), поворот (`readerOrientation`) — эффектами в
+    (`readerTaps`, `tapZone`; с завода «Половины»), смахивание листает или нет
+    (`readerSwipe` / `readerSwipeOn`, на телефоне с завода нет — лист тапом и
+    сразу, `swipe` в `PagedBody`; палец дальше `touchSlop` — не тап, `drifted`
+    в `detectReaderTaps`), поворот (`readerOrientation`) — эффектами в
     начале `ReaderScreen`; отступы страницы и панелей — `readerTopInset()` /
     `readerBottomInset()` (строка состояния ∪ вырез камеры), разбивка и рисунок
     берут одно число; у листа во весь экран (плоско, «Бумага») в режиме «во
@@ -171,8 +174,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `PositionStore.setReadChar`, `savePlace` в `ReaderScreen` (без неё — последний
     абзац страницы), рисунок — `stopMark` в `ReaderType.kt`; плеер пишет место, только
     если звук шёл или его двигали рукой (`PlayerHolder.heard`), откат — на
-    пуске, не на открытии; своё место с другого устройства берётся молча,
-    строкой `MovedBar` с «Вернуть»; места личные — качаются только свои
+    пуске, не на открытии; своё место с другого устройства и место веба
+    (`WebPlace.fresher`) берутся молча, без строк (с 08.12.2026 нет ни
+    `MovedBar`, ни `WebOfferBar`); места личные — качаются только свои
     файлы (`PositionSync.isMine`), чужие не показываются нигде; `вопросы-<имя>.json` — история вопросов, сливается по времени;
     транспорт между устройствами — сторонняя синхронизация папки или облако
     по WebDAV: `Cloud.kt` — клиент (PROPFIND/GET/PUT/MKCOL/MOVE, `stat`,

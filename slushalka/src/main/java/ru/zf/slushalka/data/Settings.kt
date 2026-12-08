@@ -139,8 +139,20 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val readerBrightness: Float = -1f,
         /** Насыщенность букв: обычные, плотнее, жирные - тонкий штрих на e-ink и мелком кегле выцветает. */
         val readerWeight: String = WEIGHT_NORMAL,
-        /** Что делает тап: края листают, середина - панели; или весь экран вперёд, левый край - назад. */
-        val readerTaps: String = TAPS_EDGES,
+        /**
+         * Что делает тап: правая половина - вперёд, левая - назад, полоса у
+         * верха - панели (с 08.12.2026 так с завода); или края листают,
+         * середина - панели; или весь экран вперёд, левый край - назад.
+         */
+        val readerTaps: String = TAPS_HALVES,
+        /**
+         * Смахивание листает. null - как у устройства: на электронной бумаге
+         * да (лист там встаёт сразу), на телефоне нет (08.12.2026, владелец:
+         * «когда я пытаюсь снизу потащить, чтобы переключиться на другое
+         * приложение, начинает листаться страница»). Без смахивания лист
+         * меняется только тапом и кнопками - и сразу, без анимации.
+         */
+        val readerSwipe: Boolean? = null,
         /** Поворот экрана в читалке: как телефон, только книжно или только альбомно. */
         val readerOrientation: String = ORIENT_AUTO,
         /**
@@ -269,6 +281,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         /** Электронная бумага любая: без анимаций, шрифт плотнее, листать кнопками. */
         val readerEink: Boolean get() = readerDevice != DEVICE_PHONE
 
+        /** Смахивание листает: выбрано рукой или, пока не выбрано, - на электронной бумаге. */
+        val readerSwipeOn: Boolean get() = readerSwipe ?: readerEink
+
         /** Простая читалка: плоская страница чёрным по белому, всё приложение тоже. */
         val readerEinkLow: Boolean get() = readerDevice == DEVICE_EINK_LOW
 
@@ -332,7 +347,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 readerFullscreen = p[KEY_R_FULLSCREEN] ?: true,
                 readerBrightness = p[KEY_R_BRIGHTNESS] ?: -1f,
                 readerWeight = p[KEY_R_WEIGHT]?.takeIf { it in WEIGHTS } ?: WEIGHT_NORMAL,
-                readerTaps = p[KEY_R_TAPS]?.takeIf { it in TAPS } ?: TAPS_EDGES,
+                readerTaps = p[KEY_R_TAPS]?.takeIf { it in TAPS } ?: TAPS_HALVES,
+                readerSwipe = p[KEY_R_SWIPE],
                 readerOrientation = p[KEY_R_ORIENT]?.takeIf { it in ORIENTS } ?: ORIENT_AUTO,
                 readerEinkRefresh = p[KEY_R_REFRESH]?.takeIf { it in EINK_REFRESHES } ?: EINK_REFRESH_DEFAULT,
                 readerPen = p[KEY_R_PEN]?.takeIf { it in PENS } ?: PEN_MARK,
@@ -463,6 +479,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setReaderBrightness(v: Float) = edit { it[KEY_R_BRIGHTNESS] = if (v < 0f) -1f else v.coerceIn(0.01f, 1f) }
     suspend fun setReaderWeight(v: String) = edit { if (v in WEIGHTS) it[KEY_R_WEIGHT] = v }
     suspend fun setReaderTaps(v: String) = edit { if (v in TAPS) it[KEY_R_TAPS] = v }
+    suspend fun setReaderSwipe(v: Boolean) = edit { it[KEY_R_SWIPE] = v }
     suspend fun setReaderOrientation(v: String) = edit { if (v in ORIENTS) it[KEY_R_ORIENT] = v }
     suspend fun setReaderEinkRefresh(v: Int) = edit { if (v in EINK_REFRESHES) it[KEY_R_REFRESH] = v }
     suspend fun setReaderPen(v: String) = edit { if (v in PENS) it[KEY_R_PEN] = v }
@@ -926,13 +943,18 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             else -> "Обычно"
         }
 
-        // Тап по странице. «Вперёд» - для одной руки: весь экран листает
-        // вперёд, назад - только левый край, панели - верхний край.
+        // Тап по странице. «Половины» (с завода с 08.12.2026, владелец:
+        // «поделим страницу напополам: справа - вперёд, слева - назад»):
+        // панели - полоса у верха. «Края» - края листают, середина - панели.
+        // «Вперёд» - для одной руки: весь экран листает вперёд, назад -
+        // только левый край, панели - верхний край.
+        const val TAPS_HALVES = "halves"
         const val TAPS_EDGES = "edges"
         const val TAPS_FORWARD = "forward"
-        val TAPS = listOf(TAPS_EDGES, TAPS_FORWARD)
+        val TAPS = listOf(TAPS_HALVES, TAPS_EDGES, TAPS_FORWARD)
 
         fun tapsLabel(v: String): String = when (v) {
+            TAPS_HALVES -> "Половины"
             TAPS_FORWARD -> "Вперёд везде"
             else -> "Края листают"
         }
@@ -1132,6 +1154,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         private val KEY_R_BRIGHTNESS = floatPreferencesKey("reader_brightness")
         private val KEY_R_WEIGHT = stringPreferencesKey("reader_weight")
         private val KEY_R_TAPS = stringPreferencesKey("reader_taps")
+        private val KEY_R_SWIPE = booleanPreferencesKey("reader_swipe")
         private val KEY_R_ORIENT = stringPreferencesKey("reader_orientation")
         private val KEY_DEVICE_PRESET = intPreferencesKey("reader_device_preset")
         private val KEY_R_REFRESH = intPreferencesKey("reader_eink_refresh")

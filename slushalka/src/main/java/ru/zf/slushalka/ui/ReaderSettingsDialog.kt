@@ -243,7 +243,23 @@ private fun PageTab(app: SlushalkaApp) {
 
     if (paged && !prefs.readerEink) {
         Label("Перелистывание")
-        TurnChips(app)
+        ChipRow(listOf(false, true), prefs.readerSwipeOn, { if (it) "Смахиванием" else "Тапом, сразу" }) {
+            scope.launch { s.setReaderSwipe(it) }
+        }
+        if (prefs.readerSwipeOn) {
+            Spacer(Modifier.height(8.dp))
+            TurnChips(app)
+        } else PaperNote(
+            "Лист меняется тапом и сразу, без анимации. Смахивание не листает - жест к другому приложению книгу не тронет.",
+            Modifier.padding(top = 6.dp),
+        )
+    }
+    if (paged && prefs.readerEink) {
+        PaperToggle(
+            "Листать смахиванием",
+            prefs.readerSwipeOn,
+            hint = "Смахнул вбок - лист встал сразу. Выключено - только тап и кнопки.",
+        ) { scope.launch { s.setReaderSwipe(it) } }
     }
 
     if (paged) {
@@ -270,8 +286,11 @@ private fun PageTab(app: SlushalkaApp) {
     Label("Тап по странице")
     ChipRow(Settings.TAPS, prefs.readerTaps, { Settings.tapsLabel(it) }) { scope.launch { s.setReaderTaps(it) } }
     PaperNote(
-        (if (prefs.readerTaps == Settings.TAPS_FORWARD) "Одной рукой: назад - левый край, панели - тап у верха, остальное вперёд."
-        else "Края листают, тап посередине - панели.") +
+        when (prefs.readerTaps) {
+            Settings.TAPS_FORWARD -> "Одной рукой: назад - левый край, панели - тап у верха, остальное вперёд."
+            Settings.TAPS_EDGES -> "Края листают, тап посередине - панели."
+            else -> "Правая половина - вперёд, левая - назад, тап у верха - панели."
+        } +
             " Правый верхний угол - закладка." +
             if (prefs.readerEink) " На читалке край листает сразу, слово у края выделяется долгим нажатием." else "",
         Modifier.padding(top = 6.dp),

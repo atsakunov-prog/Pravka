@@ -183,6 +183,12 @@ internal fun PagedBody(
     keyTurn: KeyTurn?,
     /** Листать без анимации - на электронной бумаге каждый кадр мерцает. */
     instant: Boolean,
+    /**
+     * Смахивание листает. Нет - лист меняется только тапом и кнопками и
+     * встаёт сразу, как на электронной бумаге: ни пейджер, ни загиб пальца не
+     * ловят (08.12.2026, жест к другому приложению листал книгу).
+     */
+    swipe: Boolean,
     /** Как делить экран тапом: Settings.TAPS_*. */
     taps: String,
     /**
@@ -437,7 +443,9 @@ internal fun PagedBody(
         val curlShader = rememberCurlShader()
         // У «Бумаги» (16.11.2026) тоже: лист во весь экран загибается от
         // левого края, как в книге, которую держишь в руке.
-        val curlOn = (look.volume || look.paper) && look.curl && curlShader != null && !instant
+        // Лист встаёт сразу: на электронной бумаге и когда смахивание не листает.
+        val still = instant || !swipe
+        val curlOn = (look.volume || look.paper) && look.curl && curlShader != null && !still
         val curl = remember { CurlState() }
         /** Оборот листа или просто переезд камеры на соседнюю страницу. */
         val leafTurn: (from: Int, forward: Boolean) -> Boolean = { from, forward ->
@@ -505,7 +513,7 @@ internal fun PagedBody(
             val slot = pagerState.currentPage
             if (to !in 0 until pagerState.pageCount || to == slot) return
             scope.launch {
-                if (instant) return@launch pagerState.scrollToPage(to)
+                if (still) return@launch pagerState.scrollToPage(to)
                 val forward = to > slot
                 if (curlOn && leafTurn(slot, forward)) {
                     curl.settling?.cancel()
@@ -549,7 +557,7 @@ internal fun PagedBody(
                     pan = shape.half, leafTurn = leafTurn, sheet = sheetOf,
                     onCurlStart = ::snapshotBack, settle = settle,
                 )
-                .pointerInput(pages, shape.spread, taps, instant, cornerOn) {
+                .pointerInput(pages, shape.spread, taps, instant, swipe, cornerOn) {
                     // Уголок закладки: квадрат в палец у верхнего наружного края.
                     val corner = 56.dp.toPx()
                     val inCorner: (Offset) -> Boolean = { pos ->
@@ -579,7 +587,7 @@ internal fun PagedBody(
                         },
                         onLongDrag = { pos -> onLongDrag(pos + origin) },
                         // На e-ink лист не едет за пальцем: смахнул - встал.
-                        onSwipe = if (instant) { dir -> turnTo(pagerState.currentPage + dir, null) } else null,
+                        onSwipe = if (instant && swipe) { dir -> turnTo(pagerState.currentPage + dir, null) } else null,
                         immediate = { pos ->
                             instant && (inCorner(pos) ||
                                 tapZone(taps, pos.x, pos.y, size.width.toFloat(), size.height.toFloat()) != 0)
@@ -644,7 +652,7 @@ internal fun PagedBody(
                 // карточек ход мягче - там страница едет вбок.
                 // На e-ink страница встаёт сразу, без доводки: каждый кадр
                 // доводки - мерцание электронной бумаги.
-                snapAnimationSpec = if (instant) androidx.compose.animation.core.snap() else spring(
+                snapAnimationSpec = if (still) androidx.compose.animation.core.snap() else spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = if (book) Spring.StiffnessMedium else Spring.StiffnessMediumLow,
                 ),
@@ -657,7 +665,8 @@ internal fun PagedBody(
                 // шириной экрана, а листу до корешка - другой путь.
                 // На электронной бумаге - тоже сам (detectReaderTaps.onSwipe):
                 // лист, ползущий за пальцем, там - десяток мерцающих кадров.
-                userScrollEnabled = !curlOn && !instant,
+                // Смахивание выключено - пейджер пальцем не едет вовсе.
+                userScrollEnabled = !curlOn && !still,
                 // На половине разворота за корешком видна соседняя страница -
                 // её надо держать в композиции и в покое, иначе в полоске
                 // подглядывания пусто. При загибе соседи тоже нужны: за

@@ -86,38 +86,6 @@ class AppState(private val app: SlushalkaApp) {
     val alignment: StateFlow<Alignment?> = _alignment
 
 
-    /**
-     * Место книги приехало с другого своего устройства и заметно отличается от
-     * здешнего. Не спрашиваем, как раньше («продолжить там?» - и не тот ответ
-     * сбивал место), а берём самое свежее и говорим об этом строкой с «Вернуть».
-     */
-    data class Moved(
-        val bookId: String,
-        val title: String,
-        val device: String,
-        /** Что поменялось: место в записи, место чтения. */
-        val listen: Boolean,
-        val read: Boolean,
-        val now: BookState,
-        /** Как было здесь - для «Вернуть». */
-        val before: BookState,
-    )
-
-    private val _moved = MutableStateFlow<Moved?>(null)
-    val moved: StateFlow<Moved?> = _moved
-
-    /**
-     * Место из читалки в вебе «Книг» новее здешнего и далеко от него ([ru.zf.slushalka.data.WebPlace]). Его не
-     * берём молча, как место своего устройства, а спрашиваем строкой «продолжить?»: в вебе книгу открывают
-     * «чуть посмотреть», и молча перескочить туда - сбить место.
-     */
-    data class WebOffer(val bookId: String, val title: String, val char: Int, val textChars: Int, val at: Long)
-
-    private val _webOffer = MutableStateFlow<WebOffer?>(null)
-    val webOffer: StateFlow<WebOffer?> = _webOffer
-
-    /** На какое место веба по книге уже ответили (время места): второй раз про него не спрашиваем. */
-    private val webSeen by lazy { app.getSharedPreferences("web-place", android.content.Context.MODE_PRIVATE) }
 
     /**
      * Место чтения открытой книги приехало с другого устройства, пока читалка
@@ -1648,9 +1616,12 @@ class AppState(private val app: SlushalkaApp) {
      * Принять свои места с других своих устройств (телефон и читалка Саши).
      * Сливаются по книге и по каждому месту отдельно (см.
      * [ru.zf.slushalka.data.PositionStore.merge]): самое свежее слушание и
-     * самое свежее чтение, с какого бы устройства они ни были. Заметно
-     * сдвинулось место книги - строка «место с Boox» с «Вернуть»; открытый
-     * плеер на паузе встаёт туда же. Чужие места - личные: их здесь нет.
+     * самое свежее чтение, с какого бы устройства они ни были. Молча: строки
+     * «место с Boox» с «Вернуть» больше нет (08.12.2026, владелец: «он
+     * синхронизировал всё, и всё... открывает её на последнем месте... а вот
+     * эти все уведомления не нужны» - после долгого перерыва устройство
+     * выкладывало место какой-нибудь давней книги). Открытый плеер на паузе
+     * встаёт туда же. Чужие места - личные: их здесь нет.
      */
     private suspend fun syncPullNow() {
         val p = prefs.value
@@ -1664,7 +1635,6 @@ class AppState(private val app: SlushalkaApp) {
             .filter { it.profile.equals(p.profile, true) }
 
         // Свои: от старых к свежим - последнее слово за самым свежим.
-        var moved: Moved? = null
         for (r in mine.sortedBy { it.at }) {
             for ((remoteId, state) in r.states) {
                 // С другого устройства - и под старым именем папки: здесь книга под ключом сервера.
@@ -1675,15 +1645,8 @@ class AppState(private val app: SlushalkaApp) {
                 val now = app.positions.get(id)
                 if (m.listen) app.player.adopt(id, now.absMs)
                 if (m.read && readerVisible && _current.value?.id == id && now.readChar >= 0) _readJump.value = now.readChar
-                // Своё же устройство (файл, записанный отсюда) - не новость.
-                if (r.device.isNotBlank() && r.device == p.device) continue
-                if (far(id, m.before, now)) {
-                    val title = bookById(id)?.title ?: id.substringAfterLast('/')
-                    moved = Moved(id, title, r.device.ifBlank { "другого устройства" }, m.listen, m.read, now, m.before)
-                }
             }
         }
-        if (moved != null) _moved.value = moved
 
         // Место веба - после своих: сравнивается уже со слитым свежим своим.
         pullWebPlace(p)
@@ -1742,13 +1705,6 @@ class AppState(private val app: SlushalkaApp) {
         bump()
     }
 
-    /** Сдвиг, о котором стоит сказать: больше полминуты записи или страницы текста. */
-    private fun far(id: String, before: BookState, now: BookState): Boolean {
-        val listen = kotlin.math.abs(now.absMs - before.absMs) > 30_000 && before.listenAt > 0
-        val read = before.readChar >= 0 && kotlin.math.abs(now.readChar - before.readChar) > Settings.PAGE_CHARS
-        return listen || read
-    }
-
     /**
      * Свои места из облака - файлы мест всех своих устройств и прежний файл
      * позиций; чужие не качаются. Пусто - облака нет или оно молчит.
@@ -1765,13 +1721,10 @@ class AppState(private val app: SlushalkaApp) {
         }
     }
 
-    fun dismissMoved() {
-        _moved.value = null
-    }
-
     /**
      * Место из читалки в вебе «Книг»: файл `_Веб/места-<имя>.json` в корне домашней библиотеки (пишет сервер,
-     * здесь только читается). Есть место новее здешнего, далеко от него и без ответа - строка «продолжить?».
+     * здесь только читается). Место новее здешнего берётся молча, как место своего устройства (08.12.2026; до
+     * того спрашивали строкой «продолжить?», и устройство после перерыва спрашивало про давние книги).
      * Только у домашней библиотеки (есть оглавление сервера) и только когда места и так ездят через облако.
      */
     private suspend fun pullWebPlace(p: Settings.Prefs) {
@@ -1779,58 +1732,18 @@ class AppState(private val app: SlushalkaApp) {
         val text = app.cloud.getText(ru.zf.slushalka.data.WebPlace.path(p.profile)).getOrNull() ?: return
         val remote = PositionSync.parsePlaces(text) ?: return
         if (!remote.profile.equals(p.profile, ignoreCase = true)) return
-        val o = ru.zf.slushalka.data.WebPlace.pick(
+        val fresher = ru.zf.slushalka.data.WebPlace.fresher(
             web = remote.states,
             canonical = ::canonicalOf,
             local = { app.positions.get(it) },
-            seen = { webSeen.getLong(it, 0L) },
             exists = { bookById(it) != null },
-            current = _current.value?.id,
-        ) ?: return
-        val shown = _webOffer.value
-        if (shown != null && shown.bookId == o.bookId && shown.at == o.at) return
-        _webOffer.value = WebOffer(o.bookId, bookById(o.bookId)?.title ?: o.bookId.substringAfterLast('/'), o.char, o.textChars, o.at)
-    }
-
-    /**
-     * «Продолжить»: место веба становится местом чтения - со свежим временем, оно и уедет на другие свои
-     * устройства. Открытая читалка переходит туда, плеер этой книги подтягивается к странице. Возвращает книгу -
-     * экран откроет её читалкой, если открыта другая.
-     */
-    fun acceptWebOffer(): String? {
-        val o = _webOffer.value ?: return null
-        _webOffer.value = null
-        webSeen.edit().putLong(o.bookId, o.at).apply()
-        // Место выбрано рукой - закладка «остановился здесь» его не держит.
-        app.positions.setReadChar(o.bookId, o.char, o.textChars, overStop = true)
-        if (_current.value?.id == o.bookId) {
-            if (readerVisible) _readJump.value = o.char
-            val align = _alignment.value
-            if (align != null && app.player.isOpen(o.bookId)) app.player.followReading(align.audioAt(o.char))
+        )
+        for (st in fresher) {
+            val m = app.positions.merge(st.bookId, st)
+            if (!m.read) continue
+            val now = app.positions.get(st.bookId)
+            if (readerVisible && _current.value?.id == st.bookId && now.readChar >= 0) _readJump.value = now.readChar
         }
-        bump()
-        schedulePush(o.bookId, 0)
-        return o.bookId
-    }
-
-    /** «Нет»: здешнее место верное. Про это место веба больше не спрашиваем, своё не трогаем. */
-    fun declineWebOffer() {
-        val o = _webOffer.value ?: return
-        _webOffer.value = null
-        webSeen.edit().putLong(o.bookId, o.at).apply()
-    }
-
-    /**
-     * «Вернуть»: здешнее место было правильным. Оно становится самым свежим и
-     * уезжает - иначе следующий приём снова принёс бы приехавшее.
-     */
-    fun undoMoved() {
-        val m = _moved.value ?: return
-        _moved.value = null
-        app.positions.restore(m.before)
-        app.player.adopt(m.bookId, m.before.absMs)
-        bump()
-        app.scope.launch { syncPush(m.bookId) }
     }
 
     companion object {

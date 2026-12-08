@@ -16,7 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -149,25 +148,37 @@ suspend fun PointerInputScope.detectReaderTaps(
         if (joins) single?.cancel()
         var cancelled = false
         var swiped = 0f
+        // Палец уехал дальше дрожи - это жест, а не тап: смахивание снизу к
+        // другому приложению, прокрутка, промах. Ни листать, ни выделять от
+        // него нельзя (08.12.2026: без смахивания страницы тап - единственный
+        // оборот, и смахнувший к другому приложению иначе листал бы книгу).
+        var drifted = false
         val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            if (onSwipe == null) waitForUpOrCancellation().also { if (it == null) cancelled = true }
-            else {
-                // Как waitForUpOrCancellation, но палец, ушедший вбок, - это
-                // смахивание, а не долгий тап.
-                var result: androidx.compose.ui.input.pointer.PointerInputChange? = null
-                while (true) {
-                    val event = awaitPointerEvent()
-                    if (event.changes.any { it.isConsumed }) { cancelled = true; break }
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
-                    val moved = change.position - down.position
-                    if (kotlin.math.abs(moved.x) > swipeSlop && kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y) * 1.3f) {
-                        swiped = moved.x
-                        break
-                    }
-                    if (!change.pressed) { result = change; break }
+            // Как waitForUpOrCancellation, но палец, ушедший вбок, - это
+            // смахивание (если оно листает), а ушедший куда угодно - не тап.
+            var result: androidx.compose.ui.input.pointer.PointerInputChange? = null
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.any { it.isConsumed }) { cancelled = true; break }
+                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
+                val moved = change.position - down.position
+                if (onSwipe != null && kotlin.math.abs(moved.x) > swipeSlop && kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y) * 1.3f) {
+                    swiped = moved.x
+                    break
                 }
-                result
+                if (moved.getDistance() > viewConfiguration.touchSlop) {
+                    drifted = true
+                    // Без смахивания ждать нечего; со смахиванием палец ещё
+                    // может уйти вбок - тогда это оно.
+                    if (onSwipe == null) break
+                }
+                if (!change.pressed) { result = change; break }
             }
+            result
+        }
+        if (drifted && swiped == 0f) {
+            series = 0
+            return@awaitEachGesture
         }
         if (swiped != 0f) {
             // Остаток смахивания - тот же палец: доедаем, лист встаёт сразу.
@@ -221,13 +232,19 @@ suspend fun PointerInputScope.detectReaderTaps(
 
 /**
  * Куда ведёт тап по странице: -1 - назад, +1 - вперёд, 0 - панели.
- * «Края листают» - как было: края листают, середина - панели. «Вперёд везде»
- * - для одной руки: назад только левый край, панели - верхняя полоса,
- * остальное вперёд.
+ * «Половины» - правая вперёд, левая назад, панели - полоса у верха.
+ * «Края листают» - края листают, середина - панели. «Вперёд везде» - для
+ * одной руки: назад только левый край, панели - верхняя полоса, остальное
+ * вперёд.
  */
 fun tapZone(taps: String, x: Float, y: Float, width: Float, height: Float): Int = when (taps) {
+    ru.zf.slushalka.data.Settings.TAPS_HALVES -> when {
+        y < height * TOP_BAND -> 0
+        x < width / 2f -> -1
+        else -> 1
+    }
     ru.zf.slushalka.data.Settings.TAPS_FORWARD -> when {
-        y < height * 0.15f -> 0
+        y < height * TOP_BAND -> 0
         x < width * 0.25f -> -1
         else -> 1
     }
@@ -237,6 +254,9 @@ fun tapZone(taps: String, x: Float, y: Float, width: Float, height: Float): Int 
         else -> 0
     }
 }
+
+/** Полоса у верха страницы, тап по которой - панели (у «Половин» и «Вперёд везде»). */
+private const val TOP_BAND = 0.15f
 
 /** Слово под этим местом: буквы, цифры и дефис внутри слова («по-моему»). */
 fun wordAt(plain: String, at: Int): IntRange? {

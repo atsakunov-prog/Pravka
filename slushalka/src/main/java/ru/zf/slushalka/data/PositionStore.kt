@@ -300,29 +300,11 @@ class PositionStore(context: Context) {
         return m
     }
 
-    /** Вернуть место, как было до слияния, - и сделать его самым свежим, чтобы оно и уехало. */
-    @Synchronized
-    fun restore(before: BookState) {
-        val now = System.currentTimeMillis()
-        val cur = states[before.bookId] ?: BookState(before.bookId)
-        states[before.bookId] = cur.copy(
-            fileIndex = before.fileIndex,
-            posMs = before.posMs,
-            absMs = before.absMs,
-            readChar = before.readChar,
-            finished = before.finished,
-            listenAt = now,
-            readAt = if (before.readChar >= 0) now else cur.readAt,
-            updatedAt = now,
-        )
-        persist()
-    }
-
     /**
      * Место в читалке: поставлено чтением - листанием или озвучкой. Пока стоит
      * закладка «остановился здесь», место до неё и на ней не двигается (полистал
      * назад - место то же), дальше неё - закладка снимается. [overStop] - место
-     * выбрано рукой («Продолжить» с веба): закладка снимается в любом случае.
+     * выбрано рукой: закладка снимается в любом случае.
      */
     @Synchronized
     fun setReadChar(bookId: String, offset: Int, textChars: Int = 0, overStop: Boolean = false) {

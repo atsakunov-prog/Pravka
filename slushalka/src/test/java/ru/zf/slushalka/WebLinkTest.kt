@@ -11,7 +11,7 @@ import ru.zf.slushalka.data.WebPlace
 
 /**
  * Веб «Книг» и Слушалка (14.10.2026): ссылка «Открыть в Слушалке», пересадка в Jellyfin и место из веба.
- * Место - самое главное: здесь проверяется, что место веба не перетирает своё молча и не спрашивается зря.
+ * Место - самое главное: здесь проверяется, что место веба берётся, только если оно новее своего.
  */
 class WebLinkTest {
 
@@ -80,39 +80,33 @@ class WebLinkTest {
     private fun web(char: Int, at: Long, of: Int = 638628) = BookState(folder, readChar = char, textChars = of, readAt = at, updatedAt = at)
 
     @Test
-    fun newerAndFarIsAsked() {
+    fun newerIsTakenSilently() {
         val here = BookState(id, readChar = 20000, textChars = 638628, readAt = 100, listenAt = 50, updatedAt = 100)
-        assertTrue(WebPlace.worth(here, web(90000, 200), seenAt = 0))
+        val got = WebPlace.fresher(mapOf(folder to web(90000, 200)), { "Books/$it" }, { here }, { true }).single()
+        assertEquals(id, got.bookId)
+        assertEquals(90000, got.readChar)
+        assertEquals(200L, got.readAt)
+        // Слияние берёт его как место чтения - и только его: запись не трогается
+        val merged = ru.zf.slushalka.data.mergeStates(here, got)
+        assertEquals(90000, merged.first.readChar)
+        assertTrue(merged.second.read)
+        assertFalse(merged.second.listen)
     }
 
     @Test
-    fun olderThanHereIsNotAsked() {
-        // Здесь слушали позже, чем читали в вебе: своё свежее - вопроса нет
-        val here = BookState(id, readChar = 20000, textChars = 638628, readAt = 100, listenAt = 300, updatedAt = 300)
-        assertFalse(WebPlace.worth(here, web(90000, 200), seenAt = 0))
+    fun olderThanOwnReadingIsSkipped() {
+        val here = BookState(id, readChar = 20000, textChars = 638628, readAt = 300, updatedAt = 300)
+        assertTrue(WebPlace.fresher(mapOf(folder to web(90000, 200)), { "Books/$it" }, { here }, { true }).isEmpty())
     }
 
     @Test
-    fun nearOwnPageIsNotAsked() {
-        val here = BookState(id, readChar = 89000, textChars = 638628, readAt = 100, updatedAt = 100)
-        assertFalse(WebPlace.worth(here, web(90000, 200), seenAt = 0))
-    }
-
-    @Test
-    fun answeredOnceIsNotAskedAgain() {
-        val here = BookState(id, readChar = 20000, textChars = 638628, readAt = 100, updatedAt = 100)
-        assertFalse(WebPlace.worth(here, web(90000, 200), seenAt = 200))
-        // Новое место веба - новый вопрос
-        assertTrue(WebPlace.worth(here, web(150000, 260), seenAt = 200))
-    }
-
-    @Test
-    fun neverOpenedHereIsAsked() {
-        assertTrue(WebPlace.worth(BookState(id), web(5000, 200), seenAt = 0))
-        // Места здесь нет вовсе (-1) - сравнивать не с чем: спрашиваем, даже если в вебе начало
-        assertTrue(WebPlace.worth(BookState(id), web(0, 200), seenAt = 0))
+    fun neverOpenedHereTakesWebPlace() {
+        val got = WebPlace.fresher(mapOf(folder to web(5000, 200)), { "Books/$it" }, { BookState(it) }, { true })
+        assertEquals(5000, got.single().readChar)
         // Без знака (-1) место веба - не место
-        assertFalse(WebPlace.worth(BookState(id), web(-1, 200), seenAt = 0))
+        assertTrue(WebPlace.fresher(mapOf(folder to web(-1, 200)), { "Books/$it" }, { BookState(it) }, { true }).isEmpty())
+        // Книги нет ни на полке, ни на сервере - не берём
+        assertTrue(WebPlace.fresher(mapOf(folder to web(5000, 200)), { "Books/$it" }, { BookState(it) }, { false }).isEmpty())
     }
 
     @Test
@@ -121,20 +115,5 @@ class WebLinkTest {
         assertEquals(500_000, WebPlace.charHere(web(250_000, 200, of = 500_000), localChars = 1_000_000))
         // Издание то же (разница меньше 2 %) - знак как есть
         assertEquals(250_000, WebPlace.charHere(web(250_000, 200, of = 500_000), localChars = 505_000))
-    }
-
-    @Test
-    fun pickPrefersOpenBookThenNewest() {
-        val other = "Другая - Книга"
-        val places = mapOf(folder to web(90000, 200), other to BookState(other, readChar = 5000, textChars = 100000, readAt = 500))
-        val canonical = { k: String -> "Books/$k" }
-        val nothing = { k: String -> BookState(k) }
-        val o = WebPlace.pick(places, canonical, nothing, { 0L }, { true }, current = id)!!
-        assertEquals(id, o.bookId)
-        assertEquals(90000, o.char)
-        val newest = WebPlace.pick(places, canonical, nothing, { 0L }, { true }, current = null)!!
-        assertEquals("Books/$other", newest.bookId)
-        // Книги нет ни на полке, ни на сервере - не спрашиваем
-        assertNull(WebPlace.pick(places, canonical, nothing, { 0L }, { false }, current = null))
     }
 }
