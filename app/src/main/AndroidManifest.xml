@@ -190,6 +190,19 @@
             </intent-filter>
         </service>
 
+        <!-- «Показать Правку» в шторке — будит кнопку, уснувшую на крестике; только у семьи (familyOnly). -->
+        <service
+            android:name=".trigger.ShowTileService"
+            android:label="Показать Правку"
+            android:icon="@drawable/ic_mode_pravka"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:enabled="${familyOnly}"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".trigger.QuickActionActivity"
             android:theme="@style/Theme.Transparent"

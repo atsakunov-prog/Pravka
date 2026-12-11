@@ -127,6 +127,8 @@ class PravkaAccessibilityService : AccessibilityService() {
     }
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + crashLogger)
     internal var floatingButton: FloatingButtonController? = null
+    /** Правка семьи: маленькая «П» и сон кнопки (`FamilyButton.kt`); у владельца null. */
+    internal var familyButton: FamilyButton? = null
     internal var busy = false
 
     // Засечка (timesheet): its own button, its own capture session. A take
@@ -410,6 +412,10 @@ class PravkaAccessibilityService : AccessibilityService() {
             onShortTap = ::onDictateTap,
             onLongPress = ::showFabMenu,
         )
+        // Семья: двойной тап — маленькая «П» на 15 минут, крестик внизу — сон на 30 (владелец, 11.12.2026).
+        if (ru.zf.pravka.data.Profile.FAMILY) {
+            familyButton = floatingButton?.let { FamilyButton(this, it) }?.also { it.start() }
+        }
         // Warm everything the tap -> listening path needs, so that path touches
         // no storage at all.
         scope.launch { cachedBiasing = collectBiasing() }
@@ -1957,6 +1963,20 @@ class PravkaAccessibilityService : AccessibilityService() {
      */
     internal fun showFabMenu() {
         touched()
+        if (ru.zf.pravka.data.Profile.FAMILY) {
+            // Правка семьи (владелец, 11.12.2026): «в долгом нажатии оставь только настройки и чистку».
+            floatingButton?.toggleMenu(
+                groups = listOf(
+                    listOf(
+                        FloatingButtonController.MenuItem(getString(R.string.quick_clean), FloatingButtonController.REC_RED) {
+                            runProofread(ProofreadMode.CLEAN)
+                        },
+                        FloatingButtonController.MenuItem("Настройки", FloatingButtonController.REC_RED) { openSettingsTab() },
+                    ),
+                ),
+            )
+            return
+        }
         val red = FloatingButtonController.REC_RED
         val accent = FloatingButtonController.ACCENT
         // Первой строкой — что с кнопкой прямо сейчас. Владелец: «на каждой
@@ -3546,6 +3566,8 @@ class PravkaAccessibilityService : AccessibilityService() {
         eSession = null
         runCatching { stopMicHold() }
         keepScreenOn(false)
+        familyButton?.destroy()
+        familyButton = null
         floatingButton?.destroy()
         floatingButton = null
         zButton?.destroy()

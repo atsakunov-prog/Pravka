@@ -37,6 +37,10 @@ class FloatingButtonController(
 
     companion object {
         private const val LONG_PRESS_MS = 450L
+        /** Сколько ждать второго тапа (у семьи). Системные 300 мс: дольше — заметно тормозит обычный тап. */
+        private val DOUBLE_TAP_MS = android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
+        /** Маленькая «П» семьи, dp: видна, попадаешь пальцем, но экран почти не закрывает. */
+        private const val MINI_DP = 30
         // Тикер — бегущая строка в одну линию (владелец, 15.09.2026) в пилюле
         // диктовки (`DictationPill`, 26.09.2026); ширина — Settings.tickerWidthFlow.
 
@@ -54,6 +58,22 @@ class FloatingButtonController(
     private val touchSlop = ViewConfiguration.get(service).scaledTouchSlop
 
     private var buttonSize = dp(Settings.FAB_SIZE_DEFAULT)
+
+    // ---- Правка семьи (`FamilyButton`): маленькая «П», сон и крестик ----
+    /** Размер из настроек, dp: маленькая «П» помнит, к чему вернуться. */
+    private var sizeDp = Settings.FAB_SIZE_DEFAULT
+    private var mini = false
+    private var sleeping = false
+    /**
+     * Двойной тап — только у семьи. Пока его ждут, одиночный тап откладывается на время двойного (≈0,3 с): иначе
+     * первый тап успел бы начать запись, а второй — её остановить и отправить в чистку пустоту.
+     */
+    var onDoubleTap: (() -> Unit)? = null
+    /** Бросили на крестик внизу — только у семьи; null — перетаскивание как было, крестика нет. */
+    var onSleepDrop: (() -> Unit)? = null
+    private val sleepTarget: SleepTarget? by lazy {
+        if (onSleepDrop == null) null else SleepTarget(service, windowManager, ::screenSize)
+    }
     /** Прозрачность кнопок — настройка владельца (слайдер в Общих). */
     private var fabAlpha = Settings.FAB_ALPHA_DEFAULT
 
@@ -205,7 +225,40 @@ class FloatingButtonController(
 
     /** Перечитать глиф после переключения «иконки вместо букв». */
     fun refreshGlyph() {
-        label?.setImageResource(ModeGlyphs.pravka())
+        label?.setImageResource(glyphRes())
+    }
+
+    /** Маленькая — буква «П» (владелец: «до маленькой П»), иначе — свой глиф (у семьи перо). */
+    private fun glyphRes(): Int = if (mini) R.drawable.ic_fab_glyph else ModeGlyphs.pravka()
+
+    /** Маленькая «П» семьи: центр кнопки остаётся на месте, меняется размер и глиф. */
+    fun setMini(on: Boolean) {
+        if (mini == on) return
+        mini = on
+        applySize(keepCentre = true)
+        refreshGlyph()
+    }
+
+    /** Кнопка семьи уснула на крестике: окна нет, пока не проснётся. */
+    fun setSleeping(on: Boolean) {
+        if (sleeping == on) return
+        sleeping = on
+        applyStash()
+    }
+
+    private fun applySize(keepCentre: Boolean) {
+        val old = buttonSize
+        buttonSize = dp(if (mini) MINI_DP else sizeDp)
+        val p = params ?: return
+        val v = button ?: return
+        if (keepCentre && old != buttonSize) {
+            val (w, h) = screenSize()
+            p.x = (p.x + (old - buttonSize) / 2).coerceIn(0, (w - buttonSize).coerceAtLeast(0))
+            p.y = (p.y + (old - buttonSize) / 2).coerceIn(0, (h - buttonSize).coerceAtLeast(0))
+        }
+        p.width = buttonSize
+        p.height = buttonSize
+        runCatching { windowManager.updateViewLayout(v, p) }
     }
 
     // ---- Elastic pair: trail the "З" button on a rubber band ----
@@ -283,7 +336,7 @@ class FloatingButtonController(
     private fun applyStash() {
         val v = button ?: return
         val p = params ?: return
-        val want = !stashed && !folded && visible && !offscreen
+        val want = !stashed && !folded && visible && !offscreen && !sleeping
         // Кнопка должна быть видна, а её не видно — чиним вид целиком:
         // видимость, масштаб, альфу. Проверка идёт ДО выхода «нечего
         // менять», и это не перестраховка, а разбор двух подряд промахов.
@@ -731,7 +784,7 @@ class FloatingButtonController(
         container.alpha = idleAlpha
 
         label = ImageView(service).apply {
-            setImageResource(ModeGlyphs.pravka())
+            setImageResource(glyphRes())
         }
         container.addView(
             label,
@@ -790,11 +843,9 @@ class FloatingButtonController(
             }
         }
         scope.launch {
-            settings.fabSizeFlow.collect { sizeDp ->
-                buttonSize = dp(sizeDp)
-                p.width = buttonSize
-                p.height = buttonSize
-                runCatching { windowManager.updateViewLayout(container, p) }
+            settings.fabSizeFlow.collect { value ->
+                sizeDp = value
+                applySize(keepCentre = false)
             }
         }
         scope.launch {
@@ -835,6 +886,15 @@ class FloatingButtonController(
         private var pressed: View? = null
         /** Диск взяли двумя пальцами — этот жест кнопке больше не принадлежит. */
         private var swallowed = false
+        /** Семья: первый тап отложен — ждём, не будет ли второго. */
+        private var pendingTap = false
+        /** Семья: это касание — второе в двойном тапе. */
+        private var secondTap = false
+        private var tapView: View? = null
+        private val singleTap = Runnable {
+            pendingTap = false
+            if (!busy) onShortTap()
+        }
 
         fun swallow() {
             if (swallowed) return
@@ -844,6 +904,9 @@ class FloatingButtonController(
                 BubbleMotion.release(v)
             }
         }
+
+        /** Центр кнопки в координатах окна — для крестика. */
+        private fun centre(p: WindowManager.LayoutParams) = (p.x + buttonSize / 2) to (p.y + buttonSize / 2)
         private val longPressRunnable = Runnable {
             longPressFired = true
             pressed?.let { BubbleMotion.nod(it) }
@@ -859,6 +922,12 @@ class FloatingButtonController(
             val p = params ?: return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    // Второе касание за время двойного тапа: отложенный одиночный отменяется.
+                    secondTap = pendingTap
+                    if (pendingTap) {
+                        tapView?.removeCallbacks(singleTap)
+                        pendingTap = false
+                    }
                     startRawX = event.rawX
                     startRawY = event.rawY
                     startX = p.x
@@ -892,6 +961,8 @@ class FloatingButtonController(
                         dragging = true
                         view.removeCallbacks(longPressRunnable)
                         BubbleMotion.lift(view)
+                        // Семья: повезли — внизу встаёт крестик «уснуть на 30 минут».
+                        if (!busy && !recording && !longPressFired) sleepTarget?.show()
                     }
                     if (dragging && !longPressFired && !ringMode) {
                         p.x = startX + dx.toInt()
@@ -901,6 +972,7 @@ class FloatingButtonController(
                         repositionLearnBadge()
                         repositionCancelBubble()
                         onDragged?.invoke(p.x, p.y, false)
+                        sleepTarget?.let { t -> centre(p).let { (cx, cy) -> t.hover(cx, cy) } }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -915,10 +987,41 @@ class FloatingButtonController(
                             if (!busy) onShortTap()
                         }
                     } else if (dragging) {
-                        savePosition(view, p)
-                        onDragged?.invoke(p.x, p.y, true)
+                        val target = sleepTarget
+                        val (cx, cy) = centre(p)
+                        val asleep = target != null && target.shown && !busy && !recording &&
+                            event.actionMasked == MotionEvent.ACTION_UP && target.hit(cx, cy)
+                        target?.hide()
+                        if (asleep) {
+                            // Уснёт там, откуда её взяли, а не на крестике: проснётся на привычном месте.
+                            p.x = startX
+                            p.y = startY
+                            runCatching { windowManager.updateViewLayout(view, p) }
+                            repositionTickerIfVisible()
+                            repositionLearnBadge()
+                            repositionCancelBubble()
+                            onDragged?.invoke(p.x, p.y, true)
+                            onSleepDrop?.invoke()
+                        } else {
+                            savePosition(view, p)
+                            onDragged?.invoke(p.x, p.y, true)
+                        }
                     } else if (!longPressFired && event.actionMasked == MotionEvent.ACTION_UP) {
-                        if (!busy) onShortTap()
+                        val double = onDoubleTap
+                        when {
+                            busy -> Unit
+                            // Пишет — тап останавливает сразу: стоп ждать не должен.
+                            double == null || recording -> onShortTap()
+                            secondTap -> {
+                                secondTap = false
+                                double()
+                            }
+                            else -> {
+                                pendingTap = true
+                                tapView = view
+                                view.postDelayed(singleTap, DOUBLE_TAP_MS)
+                            }
+                        }
                     }
                 }
             }
