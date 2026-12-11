@@ -9,6 +9,8 @@
   token    выдать токен службе или устройству (печатается один раз)
   pair     QR для телефона: адрес и новый токен устройства
   family   кто в семье: свои в дайджесте и карточках людей («Где мы» снято 08.11.2026)
+  partner  партнёр по бизнесу: карта клиентов — общая ситуация и встречи с итогами (dela_0041)
+  karta    карта клиентов: --dry — вход сводок; --only Имя [--now] — проба на одном клиенте; иначе пачка
   invite   одноразовая ссылка входа в веб для пользователя
   revoke   отозвать токены по имени
   import   перенос из снимков Todoist, Notion и ленты (сухой прогон по умолчанию)
@@ -135,6 +137,41 @@ def cmd_family(args) -> int:
                 return 1
         rows = conn.execute("SELECT id, name FROM crm.users WHERE family ORDER BY id").fetchall()
     print("в семье: " + (", ".join(f"{r['id']} ({r['name']})" for r in rows) or "никого"))
+    return 0
+
+
+def cmd_partner(args) -> int:
+    """Партнёр по бизнесу (карта клиентов, dela_0041): видит «общую ситуацию» клиентов и рабочие встречи с итогами.
+    Действует только вместе с clients = all и деньгами (команда user). Только из командной строки: сам себя
+    партнёром человек не сделает (crm.users_guard). Без аргументов — кто сейчас партнёр."""
+    cfg = config_mod.load(args.env)
+    with db.session(cfg.db_url, "system", "svc:cli") as conn:
+        if args.user:
+            row = conn.execute("UPDATE crm.users SET partner = %s WHERE id = %s RETURNING id",
+                               (not args.off, args.user)).fetchone()
+            if not row:
+                print(f"пользователя {args.user} нет — сначала команда user")
+                return 1
+        rows = conn.execute("SELECT id, name, clients, sees_money FROM crm.users WHERE partner ORDER BY id").fetchall()
+    print("партнёры: " + (", ".join(
+        f"{r['id']} ({r['name']})" + ("" if r["clients"] == "all" and r["sees_money"] else " — не действует: нужны --clients all и --money да")
+        for r in rows) or "никого"))
+    return 0
+
+
+def cmd_karta(args) -> int:
+    """Карта клиентов: вход сводки «общая ситуация» (--dry), проба на одном-двух клиентах сразу или пачкой."""
+    from . import karta
+
+    cfg = config_mod.load(args.env)
+    if args.dry:
+        for p in karta.pick(cfg.db_url, args.only):
+            f = karta.facts(cfg.db_url, p["id"])
+            print(f"=== {p['name']} · ≈{karta.tokens(f)} ток. · {karta.md5(f)[:8]}\n{f}\n")
+        return 0
+    out = karta.send(cfg.db_url, cfg.anthropic_key, cfg.claude_proxy, only=args.only, batch=not args.now,
+                     force=args.force, limit=args.limit)
+    print(json.dumps(out, ensure_ascii=False, default=str))
     return 0
 
 
@@ -338,6 +375,20 @@ def cmd_serve(args) -> int:
                 log.exception("советы по тратам Claude")
             await asyncio.sleep(60)
 
+    async def karta_loop():
+        # Карта клиентов (karta.py, 11.12.2026): раз в минуту — досмотреть пачку или в 05:30 по Москве отправить
+        # сводки «общая ситуация» тем клиентам, у кого вход поменялся. Не поменялся ни у кого — ни запроса.
+        from . import karta
+
+        while cfg.anthropic_key:
+            try:
+                await asyncio.to_thread(karta.tick, cfg.db_url, cfg.anthropic_key, cfg.claude_proxy)
+            except guard.Stopped:
+                pass
+            except Exception:
+                log.exception("карта клиентов")
+            await asyncio.sleep(60)
+
     async def capture_loop():
         # Захват (capture.py, 15.10.2026): фразы, которые правило не узнало, ждут модели (pending) — capture.loop.
         await capture.loop(cfg.db_url, cfg.anthropic_key, cfg.claude_proxy)
@@ -375,7 +426,7 @@ def cmd_serve(args) -> int:
             api.build(cfg), host=cfg.listen_host, port=cfg.listen_port,
             log_level="info", log_config=None, proxy_headers=False, server_header=False,
         ))
-        await asyncio.gather(server.serve(), chores(), krug_loop(), meetings_loop(), spend_loop(),
+        await asyncio.gather(server.serve(), chores(), krug_loop(), meetings_loop(), spend_loop(), karta_loop(),
                              capture_loop(), rules_loop(), zas_loop())
 
     log.info("Дела: слушаю %s:%d", cfg.listen_host, cfg.listen_port)
@@ -674,6 +725,19 @@ def main(argv: list[str] | None = None) -> int:
     fm.add_argument("user", nargs="?", help="кого добавить (или убрать с --off); без него — список")
     fm.add_argument("--off", action="store_true", help="убрать из семьи")
     fm.set_defaults(fn=cmd_family)
+
+    pt = sub.add_parser("partner", help="партнёр по бизнесу: карта клиентов — общая ситуация и встречи с итогами")
+    pt.add_argument("user", nargs="?", help="кого сделать партнёром (или снять с --off); без него — список")
+    pt.add_argument("--off", action="store_true", help="снять партнёрство")
+    pt.set_defaults(fn=cmd_partner)
+
+    ka = sub.add_parser("karta", help="карта клиентов: сводки «общая ситуация» (Sonnet 5.5)")
+    ka.add_argument("--only", action="append", help="клиент по имени (можно несколько раз); без него — все живые")
+    ka.add_argument("--dry", action="store_true", help="только показать вход сводки, без Claude")
+    ka.add_argument("--now", action="store_true", help="сразу, без пачки (вдвое дороже) — для пробы")
+    ka.add_argument("--force", action="store_true", help="и тех, у кого вход не поменялся")
+    ka.add_argument("--limit", type=int, help="не больше N клиентов")
+    ka.set_defaults(fn=cmd_karta)
 
     tg = sub.add_parser("telegram")
     tg.add_argument("user")

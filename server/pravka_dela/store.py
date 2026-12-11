@@ -2942,7 +2942,7 @@ asks.register(VIEWS)
 
 
 def view(url: str, user: str, name: str, **params) -> dict:
-    from . import crm, plan, stats  # noqa: F401  CRM-виды, «Сейчас на завтра» и статистика встают в VIEWS при импорте
+    from . import crm, karta, plan, stats  # noqa: F401  CRM-виды, карта клиентов, «Сейчас на завтра» и статистика встают в VIEWS при импорте
     fn = VIEWS.get(name)
     if fn is None:
         raise OpError(f"нет такого вида: {name}")

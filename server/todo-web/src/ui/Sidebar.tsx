@@ -85,6 +85,8 @@ export function SideContent() {
           <a href="#/plan" className={'side-plan' + (at('plan') ? ' on' : '')}><Icon name="sun" size={18} /><span>Спланировать день</span><Icon name="chevR" size={16} /></a>
         ) : null}
         <Item href="#/my" icon={<Icon name="home" size={20} />} label="Моё" on={at('my')} />
+        {/* Карта клиентов (11.12.2026) — владельцу и партнёру по бизнесу (crm.is_partner) */}
+        {S.me?.partner ? <Item href="#/clients" icon={<Icon name="deal" size={20} />} label="Клиенты" on={at('clients')} /> : null}
         <Item href="#/now" icon={<Icon name="bolt" size={20} />} label="Сейчас" count={c.now} on={at('now') || r.view === ''} onDropTask={(id) => { const t = S.tasks.get(id); if (t) setTask(t, { focus_on: S.today }, 'В «Сейчас»').catch(() => {}); }} />
         <Item href="#/inbox" icon={<Icon name="inbox" size={20} />} label="Входящие" count={c.inbox} on={at('inbox')} onDropTask={move(null)} />
         <Item href="#/today" icon={<TodayIcon day={+(S.today || '00').slice(8, 10)} size={20} />} label="Сегодня" count={c.today} on={at('today')} onDropTask={(id) => { const t = S.tasks.get(id); if (t) setDue(t, { due_date: S.today }); }} />
@@ -150,7 +152,7 @@ export function SideContent() {
       </div>
       <div className="side-foot">
         <a href="/#/crm" target="_blank" rel="noreferrer">Воронка ↗</a>
-        <a href="/#/clients" target="_blank" rel="noreferrer">Клиенты ↗</a>
+        <a href="/#/clients" target="_blank" rel="noreferrer">Клиенты CRM ↗</a>
         <a href="/#/people" target="_blank" rel="noreferrer">Люди ↗</a>
         <a href="#/new">Новое</a>
         <a href="#/week">Неделя</a>

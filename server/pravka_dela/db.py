@@ -69,6 +69,8 @@ APP_TABLES = {
     "crm.cal_events": "SELECT, INSERT, UPDATE, DELETE",
     "crm.cal_sync": "SELECT, INSERT, UPDATE",
     "crm.claude_tips": "SELECT, INSERT, UPDATE",
+    # Карта клиентов (dela_0041): «общая ситуация» клиента — строка заменяется новой сводкой.
+    "crm.situations": "SELECT, INSERT, UPDATE, DELETE",
     # «Только тебе» (dela_0027): наблюдения только владельцу Дел; строки не удаляются (deleted_at), журнала нет.
     "crm.insights": "SELECT, INSERT, UPDATE",
     # Режим отладки (dela_0031, правило 28): записки владельца о багах; не удаляются — разобранная уходит статусом.
