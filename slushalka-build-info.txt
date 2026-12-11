@@ -1,0 +1,6 @@
+slushalka=1.1.962
+apk=slushalka.apk
+versionCode=962
+commit=2d07364a1206ba17c94cf7f8d3742b3a6a4b5ee9
+branch=slushalka
+builtAt=2026-12-08T14:36Z

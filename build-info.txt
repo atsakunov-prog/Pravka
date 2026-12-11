@@ -1,0 +1,8 @@
+pravka=3.0.968
+versionName=3.0.968
+apk=pravka-debug.apk
+family_apk=pravka-family.apk
+versionCode=968
+commit=c6d981a0fb8217921b0a76afd44d71c347ec81e7
+branch=pravka
+builtAt=2026-12-11T15:34Z
