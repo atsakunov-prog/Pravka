@@ -253,7 +253,11 @@ class Settings(private val context: Context) {
         )
 
         const val FAB_SIZE_DEFAULT = 48
-        const val FAB_ALPHA_DEFAULT = 0.35f
+        /**
+         * Непрозрачность кнопок в покое с завода. У Правки семьи — 0,5 (прозрачность 50 %, владелец 11.12.2026): при
+         * 0,35 перо на светлых обоях еле видно, а родные кнопку ещё только ищут глазами.
+         */
+        val FAB_ALPHA_DEFAULT = if (ru.zf.pravka.BuildConfig.FAMILY) 0.5f else 0.35f
         /** Ширина бегущей строки у кнопок, dp (владелец, 15.09: «размер плашки по горизонтали — в общие настройки»). */
         const val TICKER_WIDTH_DEFAULT = 340
         const val DELA_BACKEND_TODOIST = "todoist"
