@@ -35,11 +35,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.zf.pravka.data.DelaSync
 import ru.zf.pravka.data.Profile
+import ru.zf.pravka.data.Settings
 import ru.zf.pravka.ui.Glyphs
 import ru.zf.pravka.ui.PaperButton
 import ru.zf.pravka.ui.PaperCard
 import ru.zf.pravka.ui.PaperField
 import ru.zf.pravka.ui.PaperHint
+import ru.zf.pravka.ui.PaperSlider
 import ru.zf.pravka.ui.ScreenPad
 import ru.zf.pravka.ui.Segments
 import ru.zf.pravka.ui.StatusDot
@@ -48,8 +50,8 @@ import ru.zf.pravka.ui.scanQr
 
 /**
  * Весь экран Правки семьи (11.12.2026, `docs/family.md`). Владелец: «апп только правки… чтобы она сбоку висела у
- * всей семьи без всех остальных сервисов». Вкладок, Ковчега и настроек нет: пять шагов до работающей «П» —
- * дом, имя, микрофон, кнопка, уведомления — и обновление. Всё остальное делает служба кнопки, как у владельца:
+ * всей семьи без всех остальных сервисов». Вкладок, Ковчега и настроек нет: пять шагов до работающей кнопки с пером —
+ * дом, имя, микрофон, кнопка, уведомления, — а под ними размер кнопки и обновление. Всё остальное делает служба кнопки, как у владельца:
  * слова — с домашнего компа (Гига), запас — Google, чистка — Claude ключом дома (`/api/claude` Дел).
  *
  * Экран написан для человека, который видит его один раз — при установке, — поэтому каждый шаг говорит, готов ли
@@ -85,7 +87,7 @@ internal fun FamilyScreen(
     ) {
         Text("Правка", style = MaterialTheme.typography.headlineMedium)
         PaperHint(
-            "Кнопка «П» висит сбоку экрана. Нажми и говори — текст сам встанет в поле, где стоит курсор, " +
+            "Кнопка с пером висит сбоку экрана. Нажми и говори — текст сам встанет в поле, где стоит курсор, " +
                 "уже причёсанный: с точками, запятыми и без «ээ». Нажми ещё раз — готово.",
         )
 
@@ -105,7 +107,7 @@ internal fun FamilyScreen(
             }
         }
 
-        PaperCard(label = "4. Кнопка «П» на экране") {
+        PaperCard(label = "4. Кнопка на экране") {
             StepLine(serviceEnabled, if (serviceEnabled) "Кнопка включена" else "Кнопка ещё не включена")
             if (!serviceEnabled) {
                 PaperHint("Откроются «Спец. возможности»: найди там «Правка» и включи переключатель.")
@@ -148,6 +150,8 @@ internal fun FamilyScreen(
             }
         }
 
+        ButtonSizeCard(app)
+
         UpdateNowCard(app)
 
         PaperHint(
@@ -155,6 +159,35 @@ internal fun FamilyScreen(
                 "Причёсывает Claude через дом: ключей в телефоне нет. Обновления приходят сами вместе с большой Правкой.",
         )
     }
+}
+
+/**
+ * Размер кнопки с пером (владелец, 11.12.2026: «в настройках сделать размер кнопки»). Та же настройка, что у
+ * владельца в «Кнопках», и те же пределы: служба кнопки слушает её сама и меняет размер на лету. Вместо «dp» —
+ * слова: родным единицы экрана ничего не говорят.
+ */
+@Composable
+private fun ButtonSizeCard(app: PravkaApp) {
+    val size by app.settings.fabSizeFlow.collectAsState(initial = Settings.FAB_SIZE_DEFAULT)
+    var slider by remember(size) { mutableStateOf(size.toFloat()) }
+    PaperCard(label = "Кнопка") {
+        PaperSlider(
+            title = "Размер кнопки",
+            valueText = sizeWord(slider.toInt()),
+            value = slider,
+            onValueChange = { slider = it },
+            onValueChangeFinished = { app.appScope.launch { app.settings.setFabSize(slider.toInt()) } },
+            valueRange = 36f..72f,
+        )
+        PaperHint("Кнопка на экране станет такой, когда отпустишь ползунок. Двигать её — пальцем, куда удобно.")
+    }
+}
+
+private fun sizeWord(dp: Int): String = when {
+    dp < 44 -> "маленькая"
+    dp < 54 -> "обычная"
+    dp < 64 -> "крупная"
+    else -> "очень крупная"
 }
 
 /** Строка состояния шага: точка и слова. */

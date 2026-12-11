@@ -3107,6 +3107,13 @@ class PravkaAccessibilityService : AccessibilityService() {
      */
     internal fun refreshHandles() {
         if (folding) return
+        if (ru.zf.pravka.data.Profile.FAMILY) {
+            // Правка семьи (11.12.2026): на экране одна «П». Шестерёнке с веером настроек родным делать нечего,
+            // а ручке прятать нечего — кнопка в связке одна.
+            stackSettings?.hideAll()
+            tailHandle?.hide()
+            return
+        }
         if (cachedDiskMode) {
             // Диск: шестерёнка (или точка) стоит в его центре, ручки-галочки нет —
             // прятать под краем и без неё есть чему.

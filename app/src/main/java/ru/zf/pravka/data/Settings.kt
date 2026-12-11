@@ -801,7 +801,9 @@ class Settings(private val context: Context) {
      * завода — владелец хочет посмотреть; тумблер обязателен: «если не
      * получится, откатим» должно быть одним движением, без пересборки.
      */
-    val diskModeFlow = context.dataStore.data.map { it[KEY_DISK] ?: true }
+    // Правка семьи (11.12.2026): диска нет вовсе — одна висящая «П», её возят пальцем (владелец: «убрать диск,
+    // сделать только висящую кнопку»). Тумблера у семьи нет, поэтому не значение по умолчанию, а всегда «нет».
+    val diskModeFlow = context.dataStore.data.map { !ru.zf.pravka.BuildConfig.FAMILY && (it[KEY_DISK] ?: true) }
     suspend fun setDiskMode(value: Boolean) {
         context.dataStore.edit { it[KEY_DISK] = value }
     }
