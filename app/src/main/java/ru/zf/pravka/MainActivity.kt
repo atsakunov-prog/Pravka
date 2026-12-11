@@ -199,17 +199,18 @@ class MainActivity : ComponentActivity() {
         getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
     }.getOrDefault(true)
 
-    /** Первое открытие на этой сборке при выключенных уведомлениях — диалог сам. */
-    private fun maybeAskNotifications() {
-        if (notifEnabled.value || android.os.Build.VERSION.SDK_INT < 33) return
+    /** Первое открытие на этой сборке при выключенных уведомлениях — диалог сам. true — диалог позван. */
+    private fun maybeAskNotifications(): Boolean {
+        if (notifEnabled.value || android.os.Build.VERSION.SDK_INT < 33) return false
         val prefs = getSharedPreferences(
             ru.zf.pravka.trigger.PravkaAccessibilityService.PREFS_INTERNAL, MODE_PRIVATE,
         )
         val build = BuildConfig.VERSION_CODE
-        if (prefs.getInt(KEY_NOTIF_APP_ASKED_BUILD, 0) == build) return
+        if (prefs.getInt(KEY_NOTIF_APP_ASKED_BUILD, 0) == build) return false
         prefs.edit().putInt(KEY_NOTIF_APP_ASKED_BUILD, build).apply()
         (application as PravkaApp).eventLog.add("уведомления выключены — приложение просит заново (сборка $build)")
         requestNotif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        return true
     }
 
     /** Кнопка «Разрешить» на плашке: диалог, а если система его уже не покажет — настройки. */
@@ -405,7 +406,11 @@ class MainActivity : ComponentActivity() {
         // Доступ вернулся, а процесс начинал без него — перезапуск: сторы
         // прочли папку пустой и записали бы эту пустоту поверх базы.
         if (ru.zf.pravka.data.DataRoot.refreshAccess(this)) ru.zf.pravka.data.DataRoot.restart(this)
-        maybeAskNotifications()
+        // Правка семьи: плитки «Обновить» и «Показать» просятся в шторку сами, один раз на установку
+        // (`FamilyTiles`) — после окна уведомлений, а не поверх него: два системных окна разом не встанут.
+        if (!maybeAskNotifications() && BuildConfig.FAMILY) {
+            ru.zf.pravka.trigger.FamilyTiles.askOnce(this) { resumeTick.value++ }
+        }
         // Открыл Правку — забрать с сервера команды веба (Засечка с компа, правки дел) сразу, а не ждать тика вкладки
         // Дел (записка отладки 25, 18.10.2026: «открыл телефон после правок в Засечке — ничего не меняется»).
         // Не чаще раза в минуту: возвраты из других приложений не должны дёргать сеть каждый раз.

@@ -40,6 +40,7 @@ import kotlin.math.roundToInt
 import ru.zf.pravka.data.DelaSync
 import ru.zf.pravka.data.Profile
 import ru.zf.pravka.data.Settings
+import ru.zf.pravka.trigger.FamilyTiles
 import ru.zf.pravka.ui.Glyphs
 import ru.zf.pravka.ui.PaperButton
 import ru.zf.pravka.ui.PaperCard
@@ -82,6 +83,13 @@ internal fun FamilyScreen(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micAsked++ }
+
+    var tilesAsked by remember { mutableStateOf(0) }
+    // Каких плиток нет в шторке — словами, как на самих плитках («Обновить», «Показать»).
+    val tilesMissing = remember(resumeTick, tilesAsked) {
+        FamilyTiles.ALL.filterNot { FamilyTiles.added(context, it.cls) }.map { "«" + it.label.substringBefore(' ') + "»" }
+    }
+    val tilesOk = tilesMissing.isEmpty()
 
     // С плитки в шторке — к началу экрана: там встаёт карточка обновления, а экран мог остаться прокрученным.
     val scroll = rememberScrollState()
@@ -159,6 +167,38 @@ internal fun FamilyScreen(
             StepLine(notifEnabled, if (notifEnabled) "Уведомления разрешены" else "Без них Правка не скажет, если что-то пошло не так")
             if (!notifEnabled) {
                 PaperButton("Разрешить уведомления", onClick = onFixNotifications, icon = Glyphs.Bell, modifier = Modifier.fillMaxWidth())
+            }
+        }
+
+        PaperCard(label = "6. Шторка") {
+            StepLine(
+                tilesOk,
+                when {
+                    tilesOk -> "Плитки «Обновить» и «Показать» в шторке"
+                    tilesMissing.size == 1 -> "В шторке нет плитки ${tilesMissing[0]}"
+                    else -> "В шторке пока нет плиток Правки: «Обновить» и «Показать» (вернуть уснувшую кнопку)"
+                },
+            )
+            if (!tilesOk) {
+                if (FamilyTiles.canAsk) {
+                    PaperButton(
+                        "Добавить в шторку",
+                        onClick = {
+                            generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                                .filterIsInstance<android.app.Activity>().firstOrNull()
+                                ?.let { a -> FamilyTiles.askAll(a) { tilesAsked++ } }
+                        },
+                        icon = Glyphs.Check,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PaperHint("Телефон спросит про каждую плитку — нажми «Добавить плитку».")
+                } else {
+                    PaperHint(
+                        "Опусти шторку до конца, нажми карандаш и перетащи «Обновить» и «Показать» наверх, " +
+                            "к остальным плиткам.",
+                    )
+                }
             }
         }
 

@@ -11,8 +11,21 @@ import android.service.quicksettings.TileService
  */
 class ShowTileService : TileService() {
 
+    // Стоит ли плитка в шторке — для шага «Шторка» на экране семьи (`FamilyTiles`).
+    override fun onTileAdded() {
+        super.onTileAdded()
+        FamilyTiles.mark(this, ShowTileService::class.java, true)
+    }
+
+    override fun onTileRemoved() {
+        super.onTileRemoved()
+        FamilyTiles.mark(this, ShowTileService::class.java, false)
+    }
+
     override fun onStartListening() {
         super.onStartListening()
+        // Слушает — значит, стоит в шторке: так узнаём и про плитки, поставленные до `onTileAdded`.
+        FamilyTiles.mark(this, ShowTileService::class.java, true)
         paint()
     }
 
