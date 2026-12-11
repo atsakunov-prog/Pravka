@@ -369,7 +369,7 @@ class PravkaAccessibilityService : AccessibilityService() {
      * экране»), и сам режим в профиле: выключенная Засечка — это и без «З».
      */
     private fun withMode(toggle: kotlinx.coroutines.flow.Flow<Boolean>, mode: ru.zf.pravka.data.Profile.Mode) =
-        kotlinx.coroutines.flow.combine(toggle, app.profileStore.flow) { on, p -> on && (p?.has(mode) ?: true) }
+        kotlinx.coroutines.flow.combine(toggle, app.profileStore.flow) { on, p -> on && ru.zf.pravka.data.Profile.on(p, mode) }
             .distinctUntilChanged()
 
     /** Запущен ли автопилот: он живёт, пока в профиле включена Засечка. */
@@ -381,7 +381,7 @@ class PravkaAccessibilityService : AccessibilityService() {
         // слежка за Wi-Fi и машиной, и вопросы о новых сетях.
         scope.launch {
             app.profileStore.flow
-                .map { it?.has(ru.zf.pravka.data.Profile.Mode.ZASECHKA) ?: true }
+                .map { ru.zf.pravka.data.Profile.on(it, ru.zf.pravka.data.Profile.Mode.ZASECHKA) }
                 .distinctUntilChanged()
                 .collect { on ->
                     if (on && !autoPilotOn) {

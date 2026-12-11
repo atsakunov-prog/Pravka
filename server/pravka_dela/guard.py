@@ -68,17 +68,18 @@ FACTORY: dict = {
     "day": {"total": 15, "services": {"*": 6, "books": 20, "phone": 5, "dela": 3, "digest": 3}, "tasks": {}},
     "rate": {
         "dela": {"total": [80, 250], "*": [30, 100], "when": [40, 120], "krug": [6, 20], "meetings": [6, 30],
-                 "krug_tune": [4, 10], "spend_advice": [4, 10], "zachem": [4, 10]},
+                 "krug_tune": [4, 10], "spend_advice": [4, 10], "zachem": [4, 10], "family": [60, 200]},
         "meetings": {"total": [150, 400], "clean": [100, 300], "summary": [30, 80], "dela": [40, 80], "talk": [20, 60]},
         "digest": {"total": [30, 60], "window": [6, 20], "razn": [25, 40], "lyudi": [6, 20]},
     },
     "relax": 3, "relax_min": 60, "ask_again_hours": 6,
-    "user_day": {"ask": 40, "parse": 20},
+    "user_day": {"ask": 40, "parse": 20, "family": 300},
 }
 TASK_WORDS = {"ask": "строка Claude и разговор", "task": "Claude карточки дела", "parse": "разбор надиктовки",
               "when": "«Когда»", "krug": "разборщик Круга", "meetings": "разборщик встреч",
               "krug_tune": "недельные выводы дерева", "spend_advice": "советник трат", "zachem": "«Зачем»",
               "capture": "захват («сказать», «Д», «З», строка веба)",
+              "family": "чистка «П» телефонов семьи",
               ALL: "все задачи Дел"}
 
 
@@ -553,7 +554,7 @@ def watch_day(conn, day: dt.date | None = None, now: float | None = None) -> lis
 
 # ── Суточный предел не-владельцу ───────────────────────────────────────
 
-QUOTA_WORDS = {"ask": "правок словами", "parse": "разборов"}
+QUOTA_WORDS = {"ask": "правок словами", "parse": "разборов", "family": "чисток диктовки"}
 
 
 class OverQuota(Exception):

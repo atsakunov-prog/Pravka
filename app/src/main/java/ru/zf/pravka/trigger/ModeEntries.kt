@@ -28,7 +28,7 @@ internal object ModeEntries {
     fun sync(context: Context, profile: Profile?) {
         val pm = context.packageManager
         for ((cls, mode) in ENTRIES) {
-            val want = profile?.has(mode) ?: true
+            val want = Profile.on(profile, mode)
             val state = if (want) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
             else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             val cn = ComponentName(context.packageName, cls)

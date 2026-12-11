@@ -187,6 +187,12 @@ def cmd_pair(args, ask=input) -> int:
         return 1
     tok = tokens.issue(cfg.db_url, args.user, "device", args.name)
     payload = PAIR_PREFIX + json.dumps({"url": cfg.phone_url, "token": tok}, separators=(",", ":"))
+    if getattr(args, "out", None):
+        # Правка семьи (docs/family.md): родным, которые не рядом, QR с экрана компа не отсканировать — строку
+        # вставляют в поле «или вставь строку подключения». В ней токен: файл отдать лично и удалить.
+        Path(args.out).write_text(payload + chr(10), encoding="utf-8")
+        print(f"строка подключения для {args.user} — в {args.out}. В ней токен: отдай лично и удали файл")
+        return 0
     png = cfg.data / "secrets" / "pair-qr.png"
     segno.make(payload, error="m").save(str(png), kind="png", scale=10, border=4, dark="black", light="white")
     try:
@@ -689,6 +695,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--user", default="sasha")
     p.add_argument("--name", default="телефон")
     p.add_argument("--wait", type=int, default=0, help="ждать подключения телефона N секунд вместо Enter")
+    p.add_argument("--out", help="строку подключения — в файл вместо QR (Правка семьи: вставить в поле)")
     p.set_defaults(fn=cmd_pair)
 
     iv = sub.add_parser("invite")

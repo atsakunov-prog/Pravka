@@ -20,6 +20,8 @@ private val Context.dataStore get() = DataRoot.preferences(this, "settings")
 class Settings(private val context: Context) {
 
     companion object {
+        /** Метка «Claude через дом» вместо ключа (семейная Правка, `server/pravka_dela/family_claude.py`). */
+        const val HOME_CLAUDE = "home:dela"
         // Каталог моделей. Кто где работает — не здесь: заводские значения
         // дорог лежат в ModelRoute, выбор владельца читается modelChoice().
         const val MODEL_SONNET = "claude-sonnet-5-5"
@@ -315,7 +317,12 @@ class Settings(private val context: Context) {
 
     val apiKeyFlow = context.dataStore.data.map { it[KEY_API_KEY] ?: "" }
 
-    suspend fun apiKey(): String = apiKeyFlow.first()
+    /**
+     * Ключ Claude. У семейной Правки (`BuildConfig.FAMILY`, 11.12.2026) своего ключа нет — вместо него метка
+     * [HOME_CLAUDE]: транспорт (`ClaudeProvider.request`) несёт тот же запрос в Дела домашнего сервера, и Claude
+     * зовёт сервер ключом №1. Вставленный руками ключ — по-прежнему его слово.
+     */
+    suspend fun apiKey(): String = apiKeyFlow.first().ifBlank { if (ru.zf.pravka.BuildConfig.FAMILY) HOME_CLAUDE else "" }
 
     suspend fun setApiKey(value: String) {
         context.dataStore.edit { it[KEY_API_KEY] = value.trim() }

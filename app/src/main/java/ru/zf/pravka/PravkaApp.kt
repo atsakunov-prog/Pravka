@@ -416,6 +416,8 @@ class PravkaApp : Application() {
                 profileStore.current?.let { ru.zf.pravka.core.Prompts.Author(it.name, it.female, it.owner) }
                     ?: ru.zf.pravka.core.Prompts.Author.OWNER
             }
+            // Семейная Правка: Claude — через Дела дома (их адрес и токен этого телефона).
+            p.homeDoor = { delaSync.link.value?.let { it.url to it.token } }
         }
     }
     // Ночной разбор: батчи Anthropic, память прогонов и движок (core/NightReview.kt).
@@ -1074,8 +1076,11 @@ class PravkaApp : Application() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastWarmAt < 4 * 60 * 1000L) return  // pool still warm
         lastWarmAt = now
+        // Правка семьи зовёт Claude через дом (`/api/claude` Дел) — греть надо его сокет, Anthropic она не видит.
+        val url = if (BuildConfig.FAMILY) delaSync.link.value?.url ?: return
+        else "https://api.anthropic.com/v1/messages"
         val request = okhttp3.Request.Builder()
-            .url("https://api.anthropic.com/v1/messages")
+            .url(url)
             .head()
             .build()
         httpClient.newCall(request).enqueue(object : okhttp3.Callback {

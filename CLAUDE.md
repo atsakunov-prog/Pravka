@@ -36,6 +36,7 @@
 | Дела на домашнем сервере (замена Todoist и Notion CRM): задачи, люди, проекты, сделки, API, инструменты Claude, захват, «Подскажи», дайджест, встречи (`server/pravka_dela/`) | `docs/dela-server.md`, `server/pravka_dela/CLAUDE.md` |
 | Вид v2 Ковчега и тема, меню значка, значки | `ui/Look.kt`, `ui/KovchegMenu.kt`, `ui/GlyphsKv.kt`, `ui/Panels.kt`, `KovchegHeader` в `ui/Headers.kt` |
 | Траты Claude: одна книга на сервере Дел, телефон шлёт итоги дней | `docs/claude-spend.md`, `core/SpendBook.kt`, `data/ClaudeSpend.kt` |
+| Правка семьи (11.12.2026): та же Правка флагом `-Pfamily` — пакет `ru.zf.pravka.family`, один экран, одна «П», Гига дверью Дел, чистка Claude ключом дома (`/api/claude`), траты блоком «Семья», обновления вместе с большой | `docs/family.md`; `FamilyScreen.kt`, `BuildConfig.FAMILY` (`data/Profile.kt` — `on`, `provider/ClaudeHome.kt`, `data/Settings.kt` — `HOME_CLAUDE`, `data/Updates.kt` — `family_apk`), сервер — `server/pravka_dela/family_claude.py` |
 | Служба, плавающие кнопки, самообновление, настройки, хранение | `docs/build.md`, `docs/data.md`, раздел «Движок» ниже |
 | Деление на модули, что где лежит и почему | `docs/architecture.md` |
 
@@ -243,7 +244,11 @@
 ./gradlew compileDebugKotlin -PbuildNumber=999   # компиляция без сборки APK
 ./gradlew testDebugUnitTest -PbuildNumber=999    # JVM-тесты (app/src/test)
 ./gradlew assembleDebug                          # APK
+./gradlew compileDebugKotlin -Pfamily -PbuildNumber=999   # Правка семьи (docs/family.md) — то же с -Pfamily
 ```
+
+Правишь общее с Правкой семьи (профиль, служба кнопки, `ClaudeProvider`, обновления) — компилируй и тестируй обе
+сборки: семейная ведёт себя иначе по `BuildConfig.FAMILY`, и CI соберёт её в том же запуске.
 
 В облачной сессии первым делом — `bash scripts/cloud-sdk.sh`: ставит Android
 SDK в `/opt/android-sdk` (около минуты; уже стоит — секунда) и пишет путь в

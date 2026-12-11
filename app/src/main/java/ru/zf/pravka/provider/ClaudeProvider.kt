@@ -84,6 +84,13 @@ class ClaudeProvider(
         Thread(r, "claude-watchdog").apply { isDaemon = true }
     }
 
+    /**
+     * Дверь Claude ключом сервера (семейная Правка, 11.12.2026): адрес Дел и токен устройства из подключения к дому;
+     * null — телефон к дому не подключён. Ставит PravkaApp. Запрос — тот же, что ушёл бы в Anthropic, и ответ — тот же
+     * поток SSE (`server/pravka_dela/family_claude.py`): разбор потока ниже один на обе дороги.
+     */
+    @Volatile var homeDoor: () -> Pair<String, String>? = { null }
+
     /** Hard-cancels every in-flight API call. */
     fun cancelActive() {
         activeCalls.forEach { runCatching { it.cancel() } }
@@ -963,9 +970,12 @@ class ClaudeProvider(
             }
         }
 
+        // Семейная Правка: ключа на телефоне нет, Claude зовёт домашний сервер (Дела, /api/claude) — своим токеном
+        // устройства. Из России api.anthropic.com без VPN и не открылся бы: дорога через дом нужна не только ради ключа.
+        val to = ClaudeHome.endpoint(apiKey, if (apiKey == ru.zf.pravka.data.Settings.HOME_CLAUDE) homeDoor() else null)
         val request = Request.Builder()
-            .url("https://api.anthropic.com/v1/messages")
-            .header("x-api-key", apiKey)
+            .url(to.url)
+            .header(to.authHeader, to.authValue)
             .header("anthropic-version", "2023-06-01")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             // Дорога — тегом для рубильника защиты от флуда; наружу тег не уходит.
@@ -1072,8 +1082,9 @@ class ClaudeProvider(
             if (!response.isSuccessful) {
                 val responseBody = response.body?.string().orEmpty()
                 val transient = response.code == 429 || response.code in 500..599
+                val viaHome = !call.request().url.host.endsWith("anthropic.com")
                 throw ApiException(
-                    humanReadableError(response.code, responseBody),
+                    if (viaHome) ClaudeHome.error(response.code, responseBody) else humanReadableError(response.code, responseBody),
                     retryable = transient,
                     retryDelayMs = if (response.code == 429) 4000 else 1500,
                 )

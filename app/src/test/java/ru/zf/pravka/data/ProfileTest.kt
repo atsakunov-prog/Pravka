@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import ru.zf.pravka.core.Prompts
 
@@ -14,6 +16,7 @@ class ProfileTest {
 
     @Test
     fun `владелец — только ключ sasha, другой Саша владельцем не становится`() {
+        assumeFalse("в Правке семьи владельца нет", Profile.FAMILY)
         assertTrue(Profile.of(Profile.Preset.SASHA).owner)
         assertFalse(Profile.of(Profile.Preset.MARIANNA).owner)
         assertEquals("sasha-2", Profile.idFor("Саша"))
@@ -110,6 +113,7 @@ class ProfileTest {
 
     @Test
     fun `Засечка молчит у всех, кроме владельца, пока тумблер не тронут`() {
+        assumeFalse("в Правке семьи владельца нет", Profile.FAMILY)
         val sasha = Profile.of(Profile.Preset.SASHA)
         val marianna = Profile.of(Profile.Preset.MARIANNA)
         assertFalse(Profile.zasechkaQuiet(null, sasha))
@@ -128,5 +132,21 @@ class ProfileTest {
         assertTrue(her.startsWith(Prompts.speakerNote(Prompts.Author("Марианна", female = true, owner = false))))
         assertTrue(her.contains("«гиря 16 кг»") && her.contains("Сашины, не её"))
         assertTrue(her.contains("Марианна не назвала"))
+    }
+
+    @Test
+    fun `Правка семьи — без владельца и без режимов, даже если в файле они есть`() {
+        assumeTrue("только сборка -Pfamily", Profile.FAMILY)
+        val p = Profile.fromJson("""{"id":"sasha","name":"Саша","modes":["zasechka","dela","money"]}""")!!
+        assertFalse(p.owner)
+        Profile.Mode.entries.forEach { assertFalse(it.title, p.has(it)) }
+        assertFalse("не выбран — тоже ничего", Profile.on(null, Profile.Mode.ZASECHKA))
+    }
+
+    @Test
+    fun `у владельца не выбранный профиль — всё включено, как до профилей`() {
+        assumeFalse("в Правке семьи режимов нет", Profile.FAMILY)
+        assertTrue(Profile.on(null, Profile.Mode.DELA))
+        assertFalse(Profile.on(Profile.of(Profile.Preset.MARIANNA, emptySet()), Profile.Mode.DELA))
     }
 }

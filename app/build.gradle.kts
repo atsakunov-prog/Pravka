@@ -61,6 +61,13 @@ val buildBranch: String = (project.findProperty("buildBranch") as? String)?.take
         p.waitFor()
         if (p.exitValue() == 0) out else ""
     }.getOrDefault("")
+// Правка для семьи (11.12.2026, владелец: «апп только правки… чтобы она сбоку висела у всей семьи без всех
+// остальных сервисов… и чтобы нормально обновлялось вместе с правкой большой»): тот же код, другой пакет —
+// ./gradlew assembleDebug -Pfamily. Флаг, а не productFlavors: с вкусами переименовались бы все задачи
+// (compileDebugKotlin, testDebugUnitTest), на которые опираются CLAUDE.md, CI и ночной разбор. Отличия сборки —
+// пакет ru.zf.pravka.family (ставится рядом с Правкой владельца), BuildConfig.FAMILY (один экран вместо Ковчега,
+// только «П», Claude через дом) и имя файла в apk-builds. Номер сборки — общий: CI собирает обе одним запуском.
+val family = project.hasProperty("family")
 // Снимки экранов для дизайна — только по просьбе: ./gradlew … -Pshots=all (см. ниже).
 val shots = project.hasProperty("shots")
 val buildTimestamp: String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(ZonedDateTime.now())
@@ -71,12 +78,14 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "ru.zf.pravka"
+        applicationId = if (family) "ru.zf.pravka.family" else "ru.zf.pravka"
         minSdk = 26
         targetSdk = 36
         versionCode = buildNumber
         versionName = appVersionName
         buildConfigField("String", "BUILD_TIME", "\"$buildTimestamp\"")
+        // Семейная сборка (-Pfamily): см. `family` выше и docs/family.md.
+        buildConfigField("boolean", "FAMILY", family.toString())
         // Из какой ветки собрано. Ветка `apk-builds` одна на весь репозиторий
         // и форс-пушится КАЖДОЙ веткой, поэтому самообновление обязано знать
         // свою линию: сборка соседней ветки имеет номер больше, но это не

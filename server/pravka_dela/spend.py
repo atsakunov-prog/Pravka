@@ -41,6 +41,7 @@ log = logging.getLogger("dela.spend")
 
 FLAG = "spend"
 PHONE = "phone"
+FAMILY = "family"        # чистка «П» телефонов семьи ключом сервера (family_claude.py): задача — человек
 SELF = "dela"
 SELF_KEY = "1"           # Дела платят ключом №1 (копия в dela.env)
 COLLECTOR = "dom"        # сборщик «Дома»: python -m pravka_dela token --kind service --name dom
@@ -326,11 +327,29 @@ def _group(rows: list[dict], key, table: dict) -> list[dict]:
 
 # Два явных блока на экране трат (владелец 14.10.2026: «сбор в одном месте, плюс там отдельно должны быть серверные
 # траты»): «Телефон» — дороги Правки, «Сервер» — всё, что зовёт Claude на компе (Дела, Встречи, дайджест, Деньги…).
-BLOCKS = (("phone", "Телефон"), ("server", "Сервер"))
+# С 11.12.2026 третий — «Семья»: семейная Правка (папа, мама…) чистит диктовку ключом сервера, строка на человека
+# (владелец: «и траты должны быть видны по телефонам»).
+BLOCKS = (("phone", "Телефон"), ("family", "Семья"), ("server", "Сервер"))
 
 
 def block_of(service: str) -> str:
-    return "phone" if service == PHONE else "server"
+    return service if service in (PHONE, FAMILY) else "server"
+
+
+def _family_names(conn) -> dict[str, str]:
+    """Имена людей семьи — подписи строк блока «Семья» (задача там — id человека)."""
+    try:
+        return {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM crm.users").fetchall()}
+    except Exception:  # noqa: BLE001 — без имён экран покажет id
+        return {}
+
+
+def _name_family(period: dict, names: dict[str, str]) -> dict:
+    for part in (period, *period.get("blocks", ())):
+        for t in part.get("tasks", ()):
+            if t["service"] == FAMILY:
+                t["title"] = names.get(t["task"], t["task"])
+    return period
 
 
 def _period(rows: list[dict], table: dict) -> dict:
@@ -414,10 +433,12 @@ def view_spend(conn, user: str, err=None, **_) -> dict:
                        "FROM crm.claude_spend GROUP BY src ORDER BY max(updated_at) DESC").fetchall()
     tips = last_tips(conn, user)
     c = contract()
+    names = _family_names(conn)
     return {
         "today": today,
-        "periods": {"today": _period(in_days(1), table), "week": _period(in_days(7), table),
-                    "month": _period(in_days(TREND_DAYS), table)},
+        "periods": {"today": _name_family(_period(in_days(1), table), names),
+                    "week": _name_family(_period(in_days(7), table), names),
+                    "month": _name_family(_period(in_days(TREND_DAYS), table), names)},
         "prev_week": round(sum(_f(r["usd"]) for r in prev), 4),
         "trend": [{"day": d, "usd": round(v, 4)} for d, v in sorted(trend.items())],
         "sources": [{"src": s["src"], "services": sorted(s["services"]),

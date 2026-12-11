@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val serviceEnabled = mutableStateOf(false)
+    /** Возвраты в приложение — экрану Правки семьи: микрофон разрешают на системном экране. */
+    private val resumeTick = mutableStateOf(0)
 
     // Разрешены ли уведомления — для плашки над вкладками. Владелец
     // (08.09.2026): после обновления пуши «видимо, уходят», и автопилот молчит
@@ -343,7 +345,20 @@ class MainActivity : ComponentActivity() {
                     ru.zf.pravka.ui.LocalClaudeSeconds provides claudeSeconds,
                     ru.zf.pravka.ui.LocalClaudeProgress provides claudeProgress,
                 ) {
-                MainScreen(
+                // Правка семьи (`docs/family.md`): вместо вкладок и Ковчега — один экран кнопки «П».
+                if (BuildConfig.FAMILY) FamilyScreen(
+                    app = app,
+                    serviceEnabled = serviceEnabled.value,
+                    notifEnabled = notifEnabled.value,
+                    resumeTick = resumeTick.value,
+                    onFixNotifications = { fixNotifications() },
+                    onOpenAccessibilitySettings = {
+                        startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                ) else MainScreen(
                     app = app,
                     tabRequest = tabRequest.value,
                     onTabRequestHandled = { tabRequest.value = null },
@@ -370,6 +385,7 @@ class MainActivity : ComponentActivity() {
         shown = true
         serviceEnabled.value = ru.zf.pravka.trigger.PravkaAccessibilityService.instance != null
         notifEnabled.value = notificationsOn()
+        resumeTick.value++
         // Доступ к файлам выдаётся на системном экране — вернулись оттуда,
         // экран «База данных» должен увидеть его сразу.
         // Доступ вернулся, а процесс начинал без него — перезапуск: сторы

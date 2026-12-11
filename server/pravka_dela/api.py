@@ -53,7 +53,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import ask, db, debug, family, kovcheg_ui, llm, parse, remind, store, tokens, twins, when
+from . import ask, db, debug, family, family_claude, kovcheg_ui, llm, parse, remind, store, tokens, twins, when
 from . import guard as claude_guard  # защита от петли (аудит №12); имя guard у API — обёртка маршрутов
 from .config import Config
 from pravka_archive import sluh  # дверь «Слуха» одна на архив и Дела (договор contract/sluh.json)
@@ -721,15 +721,27 @@ def build(cfg: Config) -> Starlette:
         if who.kind != "device":
             return _err("распознавание звука — только телефону", 403)
 
-        def in_family() -> bool:
-            # Флаг семьи — тот же, что у дайджеста и карточек людей (dela_0008; ставит только владелец командой family).
-            with db.session(url, who.user, via="app") as conn:
-                row = conn.execute("SELECT family FROM crm.users WHERE id = %s", (who.user,)).fetchone()
-            return bool(row and row["family"])
-
-        if not await anyio.to_thread.run_sync(in_family):
+        if not await anyio.to_thread.run_sync(in_family, who.user):
             return _err("распознавание на домашнем компе — только семье", 403)
         return await sluh.forward(cfg.sluh_url, request, action)
+
+    def in_family(user: str) -> bool:
+        # Флаг семьи — тот же, что у дайджеста и карточек людей (dela_0008; ставит только владелец командой family).
+        with db.session(url, user, via="app") as conn:
+            row = conn.execute("SELECT family FROM crm.users WHERE id = %s", (user,)).fetchone()
+        return bool(row and row["family"])
+
+    # Чистка «П» семейной Правки ключом сервера (11.12.2026, family_claude.py): у телефонов семьи своего ключа Claude
+    # нет. Те же двое ворот, что у «Слуха»: устройство и флаг семьи. Ошибки — в форме Anthropic, их читает телефон.
+    async def claude(request: Request):
+        who = await auth(request)
+        if not who:
+            return family_claude.error("Телефон не подключён к дому — нужен вход", 401, "authentication_error")
+        if who.kind != "device":
+            return family_claude.error("Claude ключом сервера — только телефону", 403, "permission_error")
+        if not await anyio.to_thread.run_sync(in_family, who.user):
+            return family_claude.error("Claude ключом сервера — только семье", 403, "permission_error")
+        return await family_claude.handle(request, who, url, cfg.anthropic_key, cfg.claude_proxy)
 
     async def asr_chunk(request: Request):
         return await asr(request, "chunk")
@@ -762,6 +774,7 @@ def build(cfg: Config) -> Starlette:
         ("/api/asr/chunk", asr_chunk, ["POST"]),
         ("/api/asr/end", asr_end, ["POST"]),
         ("/api/asr/drop", asr_drop, ["POST"]),
+        ("/api/claude", claude, ["POST"]),
     ]
     # Каждый /api/-путь — через guard (белый список узких токенов): новый путь, добавленный сюда, закрыт им сам.
     # Захват (capture.py): фразы, которые правило не узнало, разбирает фоновый цикл. Служба (python -m pravka_dela serve)

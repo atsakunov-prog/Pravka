@@ -64,7 +64,7 @@
   "how": "GET /api/view/spend — экран «Claude: траты». Только владельцу.",
   "result": {
    "today": "день сервера (Москва)",
-   "periods": "{today, week, month}: общий итог (usd, calls, batch_calls, cache_read, cache_write, cache_saved, batch_saved, inexact_usd, services[], tasks[], models[] — по убыванию $) и blocks[] — два блока с теми же полями: {block: phone, title: Телефон} — дороги Правки, {block: server, title: Сервер} — службы компа (владелец 14.10.2026: «сбор в одном месте, плюс отдельно серверные траты»)",
+   "periods": "{today, week, month}: общий итог (usd, calls, batch_calls, cache_read, cache_write, cache_saved, batch_saved, inexact_usd, services[], tasks[], models[] — по убыванию $) и blocks[] — три блока с теми же полями: {block: phone, title: Телефон} — дороги Правки, {block: family, title: Семья} — семейная Правка ключом сервера, задача — человек, title — его имя (с 11.12.2026: «траты должны быть видны по телефонам»), {block: server, title: Сервер} — службы компа (владелец 14.10.2026: «сбор в одном месте, плюс отдельно серверные траты»)",
    "services[]": "{service, title, key, usd, calls, batch_calls, cache_saved, batch_saved, models[], exact, …}",
    "tasks[]": "{service, task, title, service_title, how, usd, calls, …}",
    "prev_week": "$ за 7 дней до этих 7",
@@ -121,6 +121,7 @@
    "patterns_dupes": {"title": "Сверка паттернов (старое)", "how": "снята"},
    "other": {"title": "Прочее телефона", "how": "вызов без дороги или до учёта по дорогам"}
   }},
+  "family": {"title": "Правка семьи", "key": "1", "how": "Сонет 5.5 high без размышлений (как «П» владельца), кэш 1 ч, сразу; ключ №1 на сервере (family_claude.py), задача — человек семьи", "tasks": {}},
   "dela": {"title": "Дела", "key": "1", "tasks": {
    "ask": {"title": "Строка Claude и разговор", "how": "Opus 5.5 low (дорога talk), справочник в кэше 1 ч, экран — 5 мин, сразу"},
    "task": {"title": "Карточка дела и «Кстати»", "how": "Opus 5.5 low, кэш 1 ч общий со строкой, сразу"},

@@ -63,7 +63,7 @@ const SPEND = (() => {
     const kpi = (val, label) => el('div', { class: 'sp-kpi' }, el('b', {}, val), el('span', {}, label));
     return group('usd', 'Claude: всего', PERIODS.find(([k]) => k === period)[1].toLowerCase(),
       el('div', { class: 'sp-kpis' }, kpi(money(p.usd), `всего · ${p.calls || 0} выз.`), kpi(money(blk('phone')), 'телефон'),
-        kpi(money(blk('server')), 'сервер')),
+        blk('family') > 0 ? kpi(money(blk('family')), 'семья') : null, kpi(money(blk('server')), 'сервер')),
       period === 'week' ? el('div', { class: 'sp-note' }, `Прошлые 7 дней — ${money(v.prev_week)}`) : null,
       p.inexact_usd >= 0.01 ? el('div', { class: 'sp-note' }, `Из них ${money(p.inexact_usd)} — без токенов (книга службы знает только $)`) : null);
   }
@@ -84,7 +84,8 @@ const SPEND = (() => {
     const phone = b.block === 'phone';
     if (!(b.services || []).length) {
       return group(phone ? 'phone' : 'server', b.title, money(b.usd) + share,
-        el('div', { class: 'sp-note' }, phone ? 'Телефон за этот период Claude не звал (или ещё не присылал).' : 'Службы компа за этот период Claude не звали.'));
+        el('div', { class: 'sp-note' }, phone ? 'Телефон за этот период Claude не звал (или ещё не присылал).'
+          : b.block === 'family' ? 'Телефоны семьи за этот период Claude не звали.' : 'Службы компа за этот период Claude не звали.'));
     }
     const topS = Math.max(...b.services.map((s) => s.usd), 1e-9);
     const topT = Math.max(...b.tasks.map((s) => s.usd), 1e-9);

@@ -189,9 +189,11 @@ def test_view_periods_trend_and_order(dela):
     assert [s["service"] for s in w["services"]] == ["phone", "meetings"]       # дороже — выше
     assert [t["task"] for t in w["tasks"]][:2] == ["zasechka", "pravka"]
     assert w["batch_saved"] == 0.3 and m["batch_saved"] == 2.3
-    # Два блока: «Телефон» и «Сервер» — свои итоги, службы и задачи; сверху — общий итог.
-    ph, sv = w["blocks"]
+    # Три блока: «Телефон», «Семья» (семейная Правка ключом сервера, 11.12.2026) и «Сервер» — свои итоги, службы и
+    # задачи; сверху — общий итог.
+    ph, fam, sv = w["blocks"]
     assert (ph["block"], ph["title"], ph["usd"]) == ("phone", "Телефон", 1.4)
+    assert (fam["block"], fam["title"], fam["usd"], fam["tasks"]) == ("family", "Семья", 0, [])
     assert (sv["block"], sv["title"], sv["usd"]) == ("server", "Сервер", 0.3)
     assert [s["service"] for s in sv["services"]] == ["meetings"] and [t["task"] for t in sv["tasks"]] == ["clean"]
     assert m["blocks"][0]["usd"] == 3.4

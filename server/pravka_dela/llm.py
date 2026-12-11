@@ -166,12 +166,14 @@ def add_usage(a: dict | None, b: dict | None) -> dict:
 
 
 def account(url: str, what: str, usd: float, model: str | None = None, usage: dict | None = None,
-            batch: bool = False, calls: int = 1) -> None:
+            batch: bool = False, calls: int = 1, service: str | None = None, task: str | None = None) -> None:
     """Траты в crm.state 'llm_cost' (total, days — последние 120, by — вид, models) и строкой в общую книгу трат
     Claude (crm.claude_spend, spend.py, с 14.10.2026): с токенами, кэшем и признаком пачки — чтобы экран трат и
     недельный советник видели не только $, но и почему столько. Сбой учёта правку не роняет.
 
-    usd — уже со скидкой пачки (вызывающий умножил на 0,5); batch — так ли было; calls — сколько ответов в сумме."""
+    usd — уже со скидкой пачки (вызывающий умножил на 0,5); batch — так ли было; calls — сколько ответов в сумме.
+    service и task — строка книги, если она не «Дела · what»: чистка семьи (family_claude) пишется службой family
+    и задачей-человеком, чтобы траты было видно по телефонам."""
     if usd <= 0:
         return
     try:
@@ -193,7 +195,8 @@ def account(url: str, what: str, usd: float, model: str | None = None, usage: di
     try:
         from . import spend
 
-        spend.add(url, what, usd, (usage or {}).get("model") or model, usage, batch, calls)
+        spend.add(url, task or what, usd, (usage or {}).get("model") or model, usage, batch, calls,
+                  **({"service": service} if service else {}))
     except Exception:  # noqa: BLE001
         log.exception("книга трат Claude")
 

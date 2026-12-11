@@ -54,6 +54,11 @@ class Updates(
         const val DEFAULT_INFO_URL =
             "https://raw.githubusercontent.com/atsakunov-prog/Pravka/apk-builds/build-info.txt"
         private const val FALLBACK_APK = "pravka-debug.apk"
+        /**
+         * Семейная Правка (11.12.2026): тот же запуск CI кладёт рядом свой файл и пишет его имя в build-info полем
+         * `family_apk=` — линия, номер и проверка те же, что у Правки владельца, поэтому обновляются они вместе.
+         */
+        private const val FAMILY_APK = "pravka-family.apk"
 
         /**
          * Линия Правки - ветка, из которой CI публикует сборки для телефона.
@@ -215,7 +220,8 @@ class Updates(
             // Имя файла приезжает из build-info (как в Слушалке): переименование
             // сборки не потребует новой версии приложения. Но «apk=» на общей
             // ветке принадлежит Слушалке - её мы себе не ставим.
-            apkName = map["apk"]?.takeIf { it.isNotBlank() && it.contains("pravka") } ?: FALLBACK_APK,
+            apkName = if (BuildConfig.FAMILY) map["family_apk"]?.takeIf { it.isNotBlank() && it.contains("pravka") } ?: FAMILY_APK
+            else map["apk"]?.takeIf { it.isNotBlank() && it.contains("pravka") } ?: FALLBACK_APK,
         )
     }
 

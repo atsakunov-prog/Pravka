@@ -78,6 +78,9 @@ internal class ClaudeSpend(private val app: PravkaApp, private val scope: Corout
     }
 
     fun start() {
+        // Правка семьи (`docs/family.md`): каждый её вызов Claude идёт через дом (`/api/claude` Дел), и сервер сам пишет
+        // его в блок «Семья» с именем человека. Итоги дня отсюда легли бы туда же второй раз.
+        if (ru.zf.pravka.BuildConfig.FAMILY) return
         if (started) return
         started = true
         SpendHook.sink = this
@@ -139,6 +142,7 @@ internal class ClaudeSpend(private val app: PravkaApp, private val scope: Corout
     }
 
     private fun serverReady(): Boolean {
+        if (ru.zf.pravka.BuildConfig.FAMILY) return false
         if (app.delaSync.link.value == null) return false
         if (System.currentTimeMillis() - oldServerAt < OLD_RETRY_MS) return false
         val features = app.delaStore.view.value.features

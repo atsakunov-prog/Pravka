@@ -60,6 +60,22 @@ jobs:
           -PbuildBranch=${{ github.ref_name }}
           --no-daemon
 
+      # Правка семьи (docs/family.md, 11.12.2026): тот же код с флагом -Pfamily —
+      # свой пакет ru.zf.pravka.family и один экран кнопки «П». Собирается в том же
+      # запуске и с тем же versionCode, поэтому у родных обновление приходит
+      # вместе с большой Правкой. Выход обеих сборок — один и тот же файл, так что
+      # сборка владельца сначала уходит в out/.
+      - name: Build family APK
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/pravka-debug.apk
+          ./gradlew assembleDebug -Pfamily \
+            -PbuildNumber=${{ github.run_number }} \
+            -PbuildBranch=${{ github.ref_name }} \
+            --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk out/pravka-family.apk
+
       - name: Publish to apk-builds (only from the pravka line)
         if: github.ref_name == 'pravka'
         env:
@@ -68,8 +84,10 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=out/pravka-debug.apk
+          FAMILY=out/pravka-family.apk
           test -f "$APK"
+          test -f "$FAMILY"
           REMOTE="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
           PUB=/tmp/apkpub
           for attempt in 1 2 3 4 5; do
@@ -82,10 +100,12 @@ jobs:
               BASE=""
             fi
             cp "$APK" "$PUB/pravka-debug.apk"
+            cp "$FAMILY" "$PUB/pravka-family.apk"
             {
               echo "pravka=3.0.${RUN}"
               echo "versionName=3.0.${RUN}"
               echo "apk=pravka-debug.apk"
+              echo "family_apk=pravka-family.apk"
               echo "versionCode=${RUN}"
               echo "commit=${GITHUB_SHA}"
               echo "branch=${GITHUB_REF_NAME}"
@@ -115,4 +135,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pravka-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            out/pravka-debug.apk
+            out/pravka-family.apk

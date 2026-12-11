@@ -38,9 +38,10 @@ internal data class Profile(
      * Владелец приложения — тот, под кого написаны заводские данные: его
      * наличные и счета в Деньгах, его формулировки в промпте.
      */
-    val owner: Boolean get() = id == OWNER_ID
+    val owner: Boolean get() = !FAMILY && id == OWNER_ID
 
-    fun has(mode: Mode): Boolean = mode in modes
+    /** В Правке семьи режимов нет вовсе (`docs/family.md`): только «П». */
+    fun has(mode: Mode): Boolean = !FAMILY && mode in modes
 
     /** Режимы, которые профиль умеет выключать. Правки среди них нет. */
     enum class Mode(val key: String, val title: String, val hint: String) {
@@ -65,6 +66,15 @@ internal data class Profile(
 
     companion object {
         const val OWNER_ID = "sasha"
+
+        /**
+         * Правка семьи (11.12.2026, `docs/family.md`): одна кнопка «П», без режимов и без хозяина —
+         * владелец: «чтобы она сбоку висела у всей семьи без всех остальных сервисов».
+         */
+        val FAMILY: Boolean get() = ru.zf.pravka.BuildConfig.FAMILY
+
+        /** Включён ли режим у профиля, который может быть ещё не выбран: до профилей было всё — кроме Правки семьи. */
+        fun on(p: Profile?, mode: Mode): Boolean = if (FAMILY) false else p?.has(mode) ?: true
 
         fun of(preset: Preset, modes: Set<Mode> = Mode.entries.toSet()) =
             Profile(preset.id, preset.title, preset.female, modes)
@@ -160,7 +170,7 @@ internal class ProfileStore(private val context: Context) {
     val current: Profile? get() = state.value
 
     /** Включён ли режим. Пока профиль не выбран — всё включено, как было до профилей. */
-    fun has(mode: Profile.Mode): Boolean = state.value?.has(mode) ?: true
+    fun has(mode: Profile.Mode): Boolean = Profile.on(state.value, mode)
 
     /** Владелец ли. Пока профиль не выбран — нет: заводское владельца не сеется наугад. */
     val owner: Boolean get() = state.value?.owner == true
@@ -178,7 +188,8 @@ internal class ProfileStore(private val context: Context) {
             return ""
         }
         val root = DataRoot.dir(context)
-        val legacy = Profile.LEGACY_MARKERS.any { File(root, it).exists() }
+        // Правка семьи Сашей не бывает: её база с первого дня своя, и старые файлы в ней — не признак владельца.
+        val legacy = !Profile.FAMILY && Profile.LEGACY_MARKERS.any { File(root, it).exists() }
         return if (legacy) {
             val p = Profile.of(Profile.Preset.SASHA)
             runCatching { StoreFiles.writeAtomic(f, Profile.toJson(p)) }
