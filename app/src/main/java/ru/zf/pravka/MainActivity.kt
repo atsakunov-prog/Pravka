@@ -182,6 +182,8 @@ class MainActivity : ComponentActivity() {
     private fun takeUpdateRequest(intent: android.content.Intent?) {
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATES, false) != true) return
         intent.removeExtra(EXTRA_CHECK_UPDATES)
+        // Пришли с вопроса «обновляемся?» (кнопка «Обновить» уведомления сама его не убирает) — убрать.
+        (application as PravkaApp).updates.dismissNotification()
         updateRequest.value++
     }
 
@@ -406,7 +408,7 @@ class MainActivity : ComponentActivity() {
         // Доступ вернулся, а процесс начинал без него — перезапуск: сторы
         // прочли папку пустой и записали бы эту пустоту поверх базы.
         if (ru.zf.pravka.data.DataRoot.refreshAccess(this)) ru.zf.pravka.data.DataRoot.restart(this)
-        // Правка семьи: плитки «Обновить» и «Показать» просятся в шторку сами, один раз на установку
+        // Правка семьи: плитки «Обновить» и «Правка» просятся в шторку сами, один раз на установку
         // (`FamilyTiles`) — после окна уведомлений, а не поверх него: два системных окна разом не встанут.
         if (!maybeAskNotifications() && BuildConfig.FAMILY) {
             ru.zf.pravka.trigger.FamilyTiles.askOnce(this) { resumeTick.value++ }

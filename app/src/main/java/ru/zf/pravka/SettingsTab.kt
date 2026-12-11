@@ -267,16 +267,41 @@ internal fun UpdateNowCard(
     var bad by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    /**
+     * Сборка ждёт разрешения «ставить из этого источника». Первое обновление изнутри Правки Android пускает только
+     * после переключателя на своём экране; вернулись с него разрешив — ставим сами (`ON_RESUME` ниже), а не просим
+     * «нажми ещё раз»: у семьи (11.12.2026) это место, где человек застревает.
+     */
+    var waitingAllow by remember { mutableStateOf<java.io.File?>(null) }
 
     fun install(file: java.io.File) {
+        val allowed = updates.canInstall()
+        if (!allowed) {
+            waitingAllow = file
+            note = "Разреши Правке ставить обновления: включи переключатель и вернись сюда — поставлю сама"
+        }
         runCatching {
             context.startActivity(
-                if (updates.canInstall()) updates.installIntent(file) else updates.allowInstallIntent(),
+                if (allowed) updates.installIntent(file) else updates.allowInstallIntent(),
             )
         }.onFailure {
             note = "Установщик не открылся: ${it.message}"
             bad = true
         }
+    }
+
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            val file = waitingAllow
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && file != null && updates.canInstall()) {
+                waitingAllow = null
+                note = "Ставлю…"
+                install(file)
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
     }
 
     fun runCheck() {

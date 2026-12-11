@@ -69,14 +69,22 @@ class Updates(
          */
         const val LINE = "pravka"
 
-        /** Раз в сутки - ровно то, что просил владелец. */
-        const val CHECK_PERIOD_MS = 24 * 3_600_000L
+        /**
+         * Раз в сутки - ровно то, что просил владелец. У семьи - раз в три часа: её спрашивают «обновляемся?»
+         * (11.12.2026), и вопрос через сутки после сборки опаздывает на несколько сборок.
+         */
+        val CHECK_PERIOD_MS = (if (BuildConfig.FAMILY) 3L else 24L) * 3_600_000L
         // Неудачная закачка (нет места, сеть отвалилась) не должна повторяться
         // каждые пять минут вместе с тиком службы.
         private const val RETRY_MS = 3_600_000L
 
         private const val NOTIF_ID = 46
         private const val CHANNEL = "pravka-update"
+        /**
+         * Семья: всплывающее «Правка: обновление - обновляемся?» с кнопками (владелец, 11.12.2026). Свой канал, потому
+         * что всплывает только канал с IMPORTANCE_HIGH, а важность уже созданного канала приложение поднять не может.
+         */
+        private const val CHANNEL_ASK = "pravka-update-ask"
         private const val PREFS = "pravka_internal"
         private const val KEY_LAST_CHECK = "upd_last_check"
         private const val KEY_TOLD = "upd_told"       // «124:ready» - о чём уже сказали
@@ -408,8 +416,10 @@ class Updates(
         // Качалка могла взять следующую сборку вместо обещанной - уведомление
         // должно называть ту, что лежит в кэше, а не ту, с которой начинали.
         val got = _state.value.latest ?: build
+        // Семья: «Позже» - не навсегда. Пока не обновились, спрашиваем снова на следующий день (метка с датой).
+        val day = if (BuildConfig.FAMILY) ":" + java.time.LocalDate.now() else ""
         if (ready != null) {
-            tell("${got.versionCode}:ready") {
+            tell("${got.versionCode}:ready$day") {
                 notify(
                     context.getString(R.string.upd_notif_ready_title, got.versionName),
                     context.getString(R.string.upd_notif_ready_text),
@@ -419,7 +429,7 @@ class Updates(
         } else {
             // Сеть платная (или качалка не смогла) - показываем находку и
             // ждём тапа: он и качает, и ставит.
-            tell("${build.versionCode}:found") {
+            tell("${build.versionCode}:found$day") {
                 notify(
                     context.getString(R.string.upd_notif_found_title, build.versionName),
                     context.getString(R.string.upd_notif_found_text),
@@ -450,6 +460,7 @@ class Updates(
     }
 
     private fun notify(title: String, text: String, what: String) {
+        if (BuildConfig.FAMILY) return ask(what)
         runCatching {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -478,6 +489,63 @@ class Updates(
                     .setAutoCancel(true)
                     .build(),
             )
+        }
+    }
+
+    /**
+     * Правка семьи: не тихая строчка в шторке, а всплывающий вопрос (владелец, 11.12.2026: «надо делать всплывающий
+     * запрос: Правка обновление — обновляемся?»). Две кнопки: «Обновить» (и тап) - то же, что плитка «Обновить»:
+     * экран Правки, карточка обновления сверху качает с процентами и зовёт установщик (из окна на переднем плане он
+     * открывается всегда, а разрешение «ставить из этого источника» карточка дождётся сама). «Позже» - убрать;
+     * спросим снова завтра (`tick`, метка с датой). Всплывает, только если уведомления разрешены - их Правка просит
+     * при первом открытии и после каждого обновления, пока выключены.
+     */
+    private fun ask(what: String) {
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(CHANNEL_ASK) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ASK,
+                        context.getString(R.string.upd_channel),
+                        NotificationManager.IMPORTANCE_HIGH,
+                    )
+                )
+            }
+            val build = _state.value.latest
+            val yes = PendingIntent.getActivity(
+                context, 7,
+                Intent(context, ru.zf.pravka.MainActivity::class.java)
+                    .putExtra(ru.zf.pravka.MainActivity.EXTRA_CHECK_UPDATES, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val later = PendingIntent.getActivity(
+                context, 8,
+                Intent(context, ru.zf.pravka.trigger.UpdateActivity::class.java)
+                    .putExtra(ru.zf.pravka.trigger.UpdateActivity.EXTRA_WHAT, ru.zf.pravka.trigger.UpdateActivity.W_LATER)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val text = if (what == ru.zf.pravka.trigger.UpdateActivity.W_DOWNLOAD) {
+                "Обновляемся? Скачаю по мобильной сети, это десятки мегабайт."
+            } else {
+                "Обновляемся? Займёт полминуты."
+            }
+            nm.notify(
+                NOTIF_ID,
+                Notification.Builder(context, CHANNEL_ASK)
+                    .setContentTitle("Правка: обновление" + (build?.let { " ${it.versionName}" } ?: ""))
+                    .setContentText(text)
+                    .setSmallIcon(R.drawable.ic_tile)
+                    .setCategory(Notification.CATEGORY_RECOMMENDATION)
+                    .setContentIntent(yes)
+                    .addAction(Notification.Action.Builder(null, "Обновить", yes).build())
+                    .addAction(Notification.Action.Builder(null, "Позже", later).build())
+                    .setAutoCancel(true)
+                    .build(),
+            )
+            eventLog.add("обновление: спросила «обновляемся?» (${build?.versionName ?: "?"}, $what)")
         }
     }
 

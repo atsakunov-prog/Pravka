@@ -10,7 +10,7 @@ import ru.zf.pravka.PravkaApp
 import ru.zf.pravka.R
 
 /**
- * Плитки Правки семьи в шторке — «Обновить» и «Показать». Владелец, 11.12.2026: «у Наринэ нет в шторке ничего…
+ * Плитки Правки семьи в шторке — «Обновить» и «Правка» (кнопка с пером видна / спит). Владелец, 11.12.2026: «у Наринэ нет в шторке ничего…
  * сделай такое разрешение и проследи, чтобы при установке такое запрашивало». Сама плитка в шторку не встаёт: до
  * Android 13 её перетаскивают руками (карандаш в шторке), с 13-го приложение может спросить системным окном
  * «Добавить плитку?» (`StatusBarManager.requestAddTileService`) — его и зовём.
@@ -27,11 +27,12 @@ internal object FamilyTiles {
     private const val PREFS = "family_tiles"
     private const val KEY_AUTO = "auto_asked"
 
-    class Spec(val cls: Class<*>, val label: String, val icon: Int)
+    /** [label] — в системном окне «добавить плитку», [short] — как подписана сама плитка в шторке. */
+    class Spec(val cls: Class<*>, val label: String, val short: String, val icon: Int)
 
     val ALL = listOf(
-        Spec(UpdateTileService::class.java, "Обновить Правку", R.drawable.ic_tile_update),
-        Spec(ShowTileService::class.java, "Показать Правку", R.drawable.ic_mode_pravka),
+        Spec(UpdateTileService::class.java, "Обновить Правку", "Обновить", R.drawable.ic_tile_update),
+        Spec(ShowTileService::class.java, "Кнопка Правки", "Правка", R.drawable.ic_mode_pravka),
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -15,9 +15,8 @@ import ru.zf.pravka.ui.Haptics
  * Кнопка Правки семьи умеет уступать экран (владелец, 11.12.2026):
  * - «при дабл-клике сжатие на 15 минут до маленькой П» — двойной тап делает кнопку маленькой буквой «П», второй
  *   двойной тап или 15 минут возвращают её; маленькая работает как обычная;
- * - «внизу посередине такой крестик, и если я туда перетаскиваю, то кнопка на 30 минут исчезает. Если хочешь вернуть
- *   её раньше — открыть шторку и нажать „Показать Правку“ (активно только на время zZz)» — `SleepTarget` и плитка
- *   `ShowTileService`.
+ * - «внизу посередине такой крестик, и если я туда перетаскиваю, то кнопка на 30 минут исчезает» — `SleepTarget`;
+ *   вернуть раньше и спрятать без крестика — плитка «Правка» в шторке (`ShowTileService`): горит — кнопка видна.
  *
  * Сроки — в SharedPreferences, а не в памяти: службу система перезапускает когда хочет, и уснувшая кнопка не должна
  * проснуться от этого раньше срока (или не проснуться вовсе). Плитка читает тот же срок ([sleepUntil]).
@@ -67,6 +66,8 @@ internal class FamilyButton(
 
     fun destroy() {
         handler.removeCallbacksAndMessages(null)
+        // Службы больше нет — плитка «Правка» должна погаснуть, а не гореть «кнопка на экране».
+        refreshTile(service)
     }
 
     private fun toggleMini() {
@@ -97,12 +98,13 @@ internal class FamilyButton(
         fab.setMini(on)
     }
 
-    private fun sleep() {
+    /** Уснуть на [SLEEP_MS]: с крестика внизу или с горящей плитки «Правка» в шторке. */
+    fun sleep() {
         val until = System.currentTimeMillis() + SLEEP_MS
         prefs(service).edit().putLong(KEY_SLEEP, until).apply()
         applySleep(until)
         Haptics.start(service)
-        Feedback.toast(service, "Правка спит до ${clock(until)}. Раньше — шторка, «Показать Правку»", long = true)
+        Feedback.toast(service, "Правка спит до ${clock(until)}. Вернуть раньше — плитка «Правка» в шторке", long = true)
         refreshTile(service)
     }
 

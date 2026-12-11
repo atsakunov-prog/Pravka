@@ -1,13 +1,23 @@
 package ru.zf.pravka.trigger
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import ru.zf.pravka.MainActivity
 
 /**
- * Плитка «Показать Правку» — только у Правки семьи (манифест, `familyOnly`). Владелец, 11.12.2026: кнопку, уснувшую
- * на крестике, «если хочешь вернуть раньше — открыть шторку и нажать „Показать Правку“ (активно только на время
- * zZz)». Пока кнопка не спит, плитка серая (STATE_UNAVAILABLE) и нажатие ничего не делает.
+ * Плитка «Правка» — переключатель кнопки с пером, только у Правки семьи (манифест, `familyOnly`). Владелец, 11.12.2026:
+ * сначала «нажать „Показать Правку“, активно только на время zZz», в тот же день — «наоборот: горящая плашка — кнопка
+ * видна, потухшая — не видна». Значит:
+ * - горит — кнопка на экране; нажал — уснула на те же 30 минут, что и с крестика (`FamilyButton.sleep`), плитка
+ *   погасла и пишет, до скольких. Без срока не прячем: забытая навсегда кнопка — это «Правка сломалась»;
+ * - погасла — кнопка спит; нажал — проснулась;
+ * - служба кнопки не работает (спецвозможности выключены) — плитка погасшая, нажатие открывает экран Правки, где
+ *   шаг «Кнопка на экране» скажет, что включить.
+ *
+ * Имя класса прежнее (`ShowTileService`): у кого плитка уже стоит, она остаётся на своём месте в шторке.
  */
 class ShowTileService : TileService() {
 
@@ -31,21 +41,42 @@ class ShowTileService : TileService() {
 
     private fun paint() {
         val tile = qsTile ?: return
+        val family = PravkaAccessibilityService.instance?.familyButton
         val until = FamilyButton.sleepUntil(this)
-        // Две строки: «Показать Правку» одной строкой узкая плитка режет.
-        tile.label = "Показать"
-        tile.state = if (until > 0) Tile.STATE_ACTIVE else Tile.STATE_UNAVAILABLE
+        tile.label = "Правка"
+        tile.state = if (family != null && until == 0L) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = if (until > 0) "Правку · спит до ${FamilyButton.clock(until)}" else "Правку"
+            tile.subtitle = when {
+                family == null -> "кнопка выключена"
+                until > 0 -> "спит до ${FamilyButton.clock(until)}"
+                else -> "кнопка на экране"
+            }
         }
         tile.updateTile()
     }
 
     override fun onClick() {
         super.onClick()
-        if (FamilyButton.sleepUntil(this) == 0L) return
         val family = PravkaAccessibilityService.instance?.familyButton
-        if (family != null) family.wake() else FamilyButton.clearSleep(this)
+        when {
+            family == null -> openApp()
+            FamilyButton.sleepUntil(this) > 0 -> family.wake()
+            else -> family.sleep()
+        }
         paint()
+    }
+
+    private fun openApp() {
+        // Сон без службы ничего не значит — снять, чтобы включённая кнопка не проснулась спящей.
+        FamilyButton.clearSleep(this)
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startActivityAndCollapse(
+                PendingIntent.getActivity(this, 2, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+            )
+        } else {
+            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+            startActivityAndCollapse(intent)
+        }
     }
 }

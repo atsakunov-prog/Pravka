@@ -85,9 +85,9 @@ internal fun FamilyScreen(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micAsked++ }
 
     var tilesAsked by remember { mutableStateOf(0) }
-    // Каких плиток нет в шторке — словами, как на самих плитках («Обновить», «Показать»).
+    // Каких плиток нет в шторке — словами, как на самих плитках («Обновить», «Правка»).
     val tilesMissing = remember(resumeTick, tilesAsked) {
-        FamilyTiles.ALL.filterNot { FamilyTiles.added(context, it.cls) }.map { "«" + it.label.substringBefore(' ') + "»" }
+        FamilyTiles.ALL.filterNot { FamilyTiles.added(context, it.cls) }.map { "«" + it.short + "»" }
     }
     val tilesOk = tilesMissing.isEmpty()
 
@@ -174,9 +174,9 @@ internal fun FamilyScreen(
             StepLine(
                 tilesOk,
                 when {
-                    tilesOk -> "Плитки «Обновить» и «Показать» в шторке"
+                    tilesOk -> "Плитки «Обновить» и «Правка» в шторке. «Правка» горит — кнопка на экране, нажмёшь — спрячется на 30 минут"
                     tilesMissing.size == 1 -> "В шторке нет плитки ${tilesMissing[0]}"
-                    else -> "В шторке пока нет плиток Правки: «Обновить» и «Показать» (вернуть уснувшую кнопку)"
+                    else -> "В шторке пока нет плиток Правки: «Обновить» и «Правка» (спрятать и вернуть кнопку)"
                 },
             )
             if (!tilesOk) {
@@ -195,7 +195,7 @@ internal fun FamilyScreen(
                     PaperHint("Телефон спросит про каждую плитку — нажми «Добавить плитку».")
                 } else {
                     PaperHint(
-                        "Опусти шторку до конца, нажми карандаш и перетащи «Обновить» и «Показать» наверх, " +
+                        "Опусти шторку до конца, нажми карандаш и перетащи «Обновить» и «Кнопка Правки» наверх, " +
                             "к остальным плиткам.",
                     )
                 }

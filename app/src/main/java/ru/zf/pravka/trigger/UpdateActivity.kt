@@ -15,6 +15,7 @@ class UpdateActivity : Activity() {
         const val EXTRA_WHAT = "what"
         const val W_INSTALL = "install"     // APK уже в кэше
         const val W_DOWNLOAD = "download"   // сеть была платная - качаем по тапу
+        const val W_LATER = "later"         // «Позже» в вопросе семьи: только убрать уведомление
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,6 +24,7 @@ class UpdateActivity : Activity() {
         val updates = app.updates
         updates.dismissNotification()
         when (intent?.getStringExtra(EXTRA_WHAT)) {
+            W_LATER -> Unit
             W_DOWNLOAD -> {
                 val build = updates.state.value.latest
                 if (build == null) {
