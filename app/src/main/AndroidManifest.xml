@@ -177,6 +177,19 @@
             </intent-filter>
         </service>
 
+        <!-- «Обновить Правку» в шторке — только у Правки семьи (docs/family.md): familyOnly из build.gradle.kts. -->
+        <service
+            android:name=".trigger.UpdateTileService"
+            android:label="Обновить Правку"
+            android:icon="@drawable/ic_tile_update"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:enabled="${familyOnly}"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".trigger.QuickActionActivity"
             android:theme="@style/Theme.Transparent"

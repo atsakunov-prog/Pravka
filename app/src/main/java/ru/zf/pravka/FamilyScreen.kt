@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +36,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import ru.zf.pravka.data.DelaSync
 import ru.zf.pravka.data.Profile
 import ru.zf.pravka.data.Settings
@@ -45,7 +49,7 @@ import ru.zf.pravka.ui.PaperSlider
 import ru.zf.pravka.ui.ScreenPad
 import ru.zf.pravka.ui.Segments
 import ru.zf.pravka.ui.StatusDot
-import ru.zf.pravka.ui.fadingScroll
+import ru.zf.pravka.ui.scrollFade
 import ru.zf.pravka.ui.scanQr
 
 /**
@@ -64,6 +68,8 @@ internal fun FamilyScreen(
     notifEnabled: Boolean,
     /** Растёт на каждом возврате в приложение: разрешения выдаются на системных экранах. */
     resumeTick: Int,
+    /** Просьбы плитки «Обновить Правку» в шторке: больше нуля — карточка обновления сверху и проверка сама. */
+    updateRequest: Int = 0,
     onFixNotifications: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
 ) {
@@ -77,15 +83,21 @@ internal fun FamilyScreen(
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micAsked++ }
 
+    // С плитки в шторке — к началу экрана: там встаёт карточка обновления, а экран мог остаться прокрученным.
+    val scroll = rememberScrollState()
+    LaunchedEffect(updateRequest) { if (updateRequest > 0) scroll.animateScrollTo(0) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .fadingScroll()
+            .scrollFade(scroll)
+            .verticalScroll(scroll)
             .padding(ScreenPad.Padding),
         verticalArrangement = Arrangement.spacedBy(ScreenPad.Gap),
     ) {
         Text("Правка", style = MaterialTheme.typography.headlineMedium)
+        if (updateRequest > 0) UpdateNowCard(app, autoRun = updateRequest)
         PaperHint(
             "Кнопка с пером висит сбоку экрана. Нажми и говори — текст сам встанет в поле, где стоит курсор, " +
                 "уже причёсанный: с точками, запятыми и без «ээ». Нажми ещё раз — готово.",
@@ -150,9 +162,9 @@ internal fun FamilyScreen(
             }
         }
 
-        ButtonSizeCard(app)
+        ButtonCard(app)
 
-        UpdateNowCard(app)
+        if (updateRequest == 0) UpdateNowCard(app)
 
         PaperHint(
             "Правка ${BuildConfig.VERSION_NAME}. Слова слушает домашний компьютер, если он не отвечает — Google. " +
@@ -162,14 +174,19 @@ internal fun FamilyScreen(
 }
 
 /**
- * Размер кнопки с пером (владелец, 11.12.2026: «в настройках сделать размер кнопки»). Та же настройка, что у
- * владельца в «Кнопках», и те же пределы: служба кнопки слушает её сама и меняет размер на лету. Вместо «dp» —
- * слова: родным единицы экрана ничего не говорят.
+ * Размер и прозрачность кнопки с пером (владелец, 11.12.2026: «в настройках сделать размер кнопки», потом «и
+ * прозрачность кнопки ползунком»). Те же настройки, что у владельца в «Кнопках», и те же пределы: служба кнопки
+ * слушает их сама и меняет кнопку на лету. Вместо «dp» — слова: родным единицы экрана ничего не говорят.
+ *
+ * У владельца ползунок — «непрозрачность в покое» (`fab_alpha`, 0,15–1). Здесь он назван как просили —
+ * «Прозрачность» — и идёт в ту же сторону, что слово: вправо — прозрачнее. В базе то же `fab_alpha = 1 − прозрачность`.
  */
 @Composable
-private fun ButtonSizeCard(app: PravkaApp) {
+private fun ButtonCard(app: PravkaApp) {
     val size by app.settings.fabSizeFlow.collectAsState(initial = Settings.FAB_SIZE_DEFAULT)
     var slider by remember(size) { mutableStateOf(size.toFloat()) }
+    val alpha by app.settings.fabAlphaFlow.collectAsState(initial = Settings.FAB_ALPHA_DEFAULT)
+    var clear by remember(alpha) { mutableStateOf(1f - alpha) }
     PaperCard(label = "Кнопка") {
         PaperSlider(
             title = "Размер кнопки",
@@ -179,7 +196,18 @@ private fun ButtonSizeCard(app: PravkaApp) {
             onValueChangeFinished = { app.appScope.launch { app.settings.setFabSize(slider.toInt()) } },
             valueRange = 36f..72f,
         )
-        PaperHint("Кнопка на экране станет такой, когда отпустишь ползунок. Двигать её — пальцем, куда удобно.")
+        PaperSlider(
+            title = "Прозрачность",
+            valueText = "${(clear * 100).roundToInt()} %",
+            value = clear,
+            onValueChange = { clear = it },
+            onValueChangeFinished = { app.appScope.launch { app.settings.setFabAlpha(1f - clear) } },
+            valueRange = 0f..0.85f,
+        )
+        PaperHint(
+            "Кнопка на экране станет такой, когда отпустишь ползунок. Прозрачная она, пока ждёт; когда слушает " +
+                "или причёсывает — яркая. Двигать её — пальцем, куда удобно.",
+        )
     }
 }
 

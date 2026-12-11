@@ -86,6 +86,8 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"$buildTimestamp\"")
         // Семейная сборка (-Pfamily): см. `family` выше и docs/family.md.
         buildConfigField("boolean", "FAMILY", family.toString())
+        // Плитка «Обновить Правку» в шторке есть только у семьи (UpdateTileService): у владельца обновления — в «Настройках».
+        manifestPlaceholders["familyOnly"] = family.toString()
         // Из какой ветки собрано. Ветка `apk-builds` одна на весь репозиторий
         // и форс-пушится КАЖДОЙ веткой, поэтому самообновление обязано знать
         // свою линию: сборка соседней ветки имеет номер больше, но это не

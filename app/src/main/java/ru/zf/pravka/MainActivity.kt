@@ -160,6 +160,9 @@ class MainActivity : ComponentActivity() {
          */
         const val EXTRA_SETTINGS_GROUP = "settings_group"
 
+        /** Плитка «Обновить Правку» в шторке (Правка семьи, 11.12.2026): открыть и сразу проверить обновления. */
+        const val EXTRA_CHECK_UPDATES = "check_updates"
+
         // Кнопка еды: «сфоткай тарелку» / «штрихкод» с длинного нажатия
         // открывают Тело (Е) и сразу запускают камеру или сканер. С виджета
         // Засечки (11.10.2026) ещё «gallery» — снимок из галереи — и «text» —
@@ -173,6 +176,14 @@ class MainActivity : ComponentActivity() {
     private val serviceEnabled = mutableStateOf(false)
     /** Возвраты в приложение — экрану Правки семьи: микрофон разрешают на системном экране. */
     private val resumeTick = mutableStateOf(0)
+    /** Просьбы плитки «Обновить Правку»: каждая — новый номер, экран семьи на него запускает проверку. */
+    private val updateRequest = mutableStateOf(0)
+
+    private fun takeUpdateRequest(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATES, false) != true) return
+        intent.removeExtra(EXTRA_CHECK_UPDATES)
+        updateRequest.value++
+    }
 
     // Разрешены ли уведомления — для плашки над вкладками. Владелец
     // (08.09.2026): после обновления пуши «видимо, уходят», и автопилот молчит
@@ -287,6 +298,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (foodToQuick(intent)) return
+        takeUpdateRequest(intent)
         tabOf(intent)?.let { tabRequest.value = it }
         groupOf(intent)?.let { groupRequest.value = it }
     }
@@ -298,6 +310,7 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        if (savedInstanceState == null) takeUpdateRequest(intent)
         val app = application as PravkaApp
         // Своих экранов нет (22.10.2026): просьба снаружи — страница сервера или «Телефон» (MainScreen).
         tabOf(intent)?.let { tabRequest.value = it }
@@ -351,6 +364,7 @@ class MainActivity : ComponentActivity() {
                     serviceEnabled = serviceEnabled.value,
                     notifEnabled = notifEnabled.value,
                     resumeTick = resumeTick.value,
+                    updateRequest = updateRequest.value,
                     onFixNotifications = { fixNotifications() },
                     onOpenAccessibilitySettings = {
                         startActivity(

@@ -255,7 +255,11 @@ private fun keyStatus(present: Boolean) =
  * Причина неудачи — целой строкой под кнопкой (правило: ошибку не затирать).
  */
 @Composable
-internal fun UpdateNowCard(app: PravkaApp) {
+internal fun UpdateNowCard(
+    app: PravkaApp,
+    /** Растёт на каждую просьбу плитки «Обновить Правку» в шторке (Правка семьи): тогда проверка — сама, без нажатия. */
+    autoRun: Int = 0,
+) {
     val context = LocalContext.current
     val updates = app.updates
     val state by updates.state.collectAsState()
@@ -275,6 +279,47 @@ internal fun UpdateNowCard(app: PravkaApp) {
         }
     }
 
+    fun runCheck() {
+        if (running || updates.state.value.checking || updates.state.value.progress >= 0) return
+        running = true
+        bad = false
+        note = null
+        scope.launch {
+            try {
+                val build = updates.check(force = true)
+                val error = updates.state.value.error
+                when {
+                    build == null -> {
+                        note = "Не проверилось: ${error.ifBlank { "нет ответа" }}"
+                        bad = true
+                    }
+                    !updates.isNewer(build) -> note =
+                        if (build.versionCode > BuildConfig.VERSION_CODE) {
+                            "В ветке чужая сборка (${build.branch}) — у тебя ${BuildConfig.VERSION_NAME}, обновлений нет"
+                        } else {
+                            "Обновлений нет — у тебя ${BuildConfig.VERSION_NAME}"
+                        }
+                    else -> {
+                        val ready = withContext(Dispatchers.IO) { updates.readyNow() }
+                        val file = ready ?: updates.download(build)
+                        if (file != null) {
+                            note = "Есть ${build.versionName} — ставлю"
+                            install(file)
+                        } else {
+                            note = "Не скачалось: ${updates.state.value.error.ifBlank { "файл не прошёл проверку" }}"
+                            bad = true
+                        }
+                    }
+                }
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    // Плитка в шторке попросила — проверяем сами: человек уже нажал, второй раз жать незачем.
+    androidx.compose.runtime.LaunchedEffect(autoRun) { if (autoRun > 0) runCheck() }
+
     PaperCard {
         PaperButton(
             text = when {
@@ -286,42 +331,7 @@ internal fun UpdateNowCard(app: PravkaApp) {
             primary = true,
             enabled = !running && !state.checking && state.progress < 0,
             modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                running = true
-                bad = false
-                note = null
-                scope.launch {
-                    try {
-                        val build = updates.check(force = true)
-                        val error = updates.state.value.error
-                        when {
-                            build == null -> {
-                                note = "Не проверилось: ${error.ifBlank { "нет ответа" }}"
-                                bad = true
-                            }
-                            !updates.isNewer(build) -> note =
-                                if (build.versionCode > BuildConfig.VERSION_CODE) {
-                                    "В ветке чужая сборка (${build.branch}) — у тебя ${BuildConfig.VERSION_NAME}, обновлений нет"
-                                } else {
-                                    "Обновлений нет — у тебя ${BuildConfig.VERSION_NAME}"
-                                }
-                            else -> {
-                                val ready = withContext(Dispatchers.IO) { updates.readyNow() }
-                                val file = ready ?: updates.download(build)
-                                if (file != null) {
-                                    note = "Есть ${build.versionName} — ставлю"
-                                    install(file)
-                                } else {
-                                    note = "Не скачалось: ${updates.state.value.error.ifBlank { "файл не прошёл проверку" }}"
-                                    bad = true
-                                }
-                            }
-                        }
-                    } finally {
-                        running = false
-                    }
-                }
-            },
+            onClick = { runCheck() },
         )
         note?.let {
             Spacer(Modifier.height(6.dp))
