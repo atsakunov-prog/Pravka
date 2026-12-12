@@ -96,6 +96,32 @@ def test_map_for_owner_and_partner_only(client):
         assert c.execute("SELECT count(*) AS n FROM crm.partner_meetings(%s, 10)", (client["p"],)).fetchone()["n"] == 0
 
 
+def test_partner_same_map_as_owner(client):
+    """Клиент, у которого свежее только в пунктах дайджеста (они всегда private), — на карте и у партнёра (dela_0042):
+    живость и свежесть считают функции мимо RLS, а сами пункты партнёру по-прежнему закрыты."""
+    url = client["url"]
+    partner(url)
+    old = project(url, "sasha", "Давний клиент")
+    with dela_db.session(url, "system", "test") as c:
+        c.execute("INSERT INTO crm.interactions (at, kind, summary, project_id, person_ids, source, owner_id, private) VALUES "
+                  "(now() - interval '3 days', 'telegram', 'клиент прислал договор', %s, '{}', 'digest', 'sasha', true),"
+                  "(now() - interval '100 days', 'telegram', 'давняя переписка', %s, '{}', 'digest', 'sasha', true)",
+                  (client["quiet"], old))
+    fresh = {}
+    for who in ("sasha", "natasha"):
+        v = store.view(url, who, "karta")
+        assert [t["name"] for t in v["clients"]] == ["Сигма", "Тихий клиент"], who  # давний — не на карте
+        fresh[who] = v["clients"][1]["fresh"]
+    assert fresh["sasha"] == fresh["natasha"] and dt.datetime.fromisoformat(fresh["natasha"]) < ago(2.9)
+    with as_(url, "natasha") as c:
+        assert c.execute("SELECT count(*) AS n FROM crm.interactions WHERE project_id = %s",
+                         (client["quiet"],)).fetchone()["n"] == 0
+    with as_(url, "alena") as c:  # не партнёр — функции молчат
+        r = c.execute("SELECT crm.karta_live(%s, 45) AS l, crm.karta_fresh(%s) AS f",
+                      (client["p"], client["p"])).fetchone()
+        assert r["l"] is False and r["f"] is None
+
+
 def test_card_invoice_and_paid(client):
     url = client["url"]
     partner(url)

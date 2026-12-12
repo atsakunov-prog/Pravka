@@ -89,18 +89,13 @@ KIND = {"call": "звонок", "meeting": "встреча", "zoom": "zoom", "te
         "whatsapp": "whatsapp", "note": "заметка"}
 
 # Клиент на карте: не в архиве и живой — сделка не в архиве, или за LIVE_DAYS дней дело заведено или закрыто, контакт
-# хронологии (без упоминаний) или рабочая встреча. Встречи — через crm.partner_meetings: у партнёра RLS встреч пустой.
-LIVE = """p.kind = 'client' AND p.archived_at IS NULL AND (
-    EXISTS (SELECT 1 FROM crm.deals d WHERE d.project_id = p.id AND d.stage <> 'archive')
-    OR EXISTS (SELECT 1 FROM tasks.tasks t WHERE t.project_id = p.id
-               AND greatest(t.created_at, t.completed_at) >= now() - make_interval(days => %(days)s))
-    OR EXISTS (SELECT 1 FROM crm.interactions i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND NOT i.mention
-               AND i.at >= now() - make_interval(days => %(days)s))
-    OR EXISTS (SELECT 1 FROM {pm}(p.id, 1) m WHERE m.started_at >= now() - make_interval(days => %(days)s)))"""
+# хронологии (без упоминаний) или рабочая встреча. Считает crm.karta_live мимо RLS (dela_0042): у партнёра пункты
+# дайджеста скрыты (всегда private), и клиент, у которого свежее только в них, иначе выпадал бы с его карты.
+LIVE = "p.kind = 'client' AND p.archived_at IS NULL AND crm.karta_live(p.id, %(days)s)"
 
 
 def live() -> str:
-    return LIVE.replace("{pm}", PM)
+    return LIVE
 
 
 # ── Кто смотрит ─────────────────────────────────────────────────────────
@@ -192,12 +187,9 @@ def _situation(conn, pid) -> dict | None:
 
 
 def _fresh(conn, pid) -> dt.datetime | None:
-    """Когда с клиентом что-то было (видно смотрящему): дело заведено или закрыто, контакт, рабочая встреча."""
-    return conn.execute(
-        "SELECT greatest("
-        " (SELECT max(greatest(t.created_at, t.completed_at)) FROM tasks.tasks t WHERE t.project_id = %(p)s),"
-        " (SELECT max(i.at) FROM crm.interactions i WHERE i.project_id = %(p)s AND i.deleted_at IS NULL AND NOT i.mention),"
-        f" (SELECT max(m.started_at) FROM {PM}(%(p)s, 1) m)) AS at", {"p": pid}).fetchone()["at"]
+    """Когда с клиентом что-то было: дело заведено или закрыто, контакт, рабочая встреча — одинаково у владельца и
+    партнёра (crm.karta_fresh, dela_0042)."""
+    return conn.execute("SELECT crm.karta_fresh(%s) AS at", (pid,)).fetchone()["at"]
 
 
 def _short(t: str, n: int) -> str:
