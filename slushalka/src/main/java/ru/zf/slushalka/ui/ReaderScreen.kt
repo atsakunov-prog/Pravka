@@ -210,7 +210,10 @@ fun ReaderScreen(
     // Кнопка листания (громкость, PageDown электронной книги) - просьба телу читалки.
     var keyTurn by remember { mutableStateOf<KeyTurn?>(null) }
     DisposableEffect(Unit) {
-        PageKeys.listener = { dir -> keyTurn = KeyTurn(dir, (keyTurn?.seq ?: 0) + 1) }
+        PageKeys.listener = { dir ->
+            keyTurn = KeyTurn(dir, (keyTurn?.seq ?: 0) + 1)
+            bars = false
+        }
         onDispose { PageKeys.listener = null }
     }
     // «Дочитал - поговорим?» спрашивается раз за открытие книги, не на каждой странице.
@@ -225,6 +228,19 @@ fun ReaderScreen(
     // таймеру, как короткие сообщения.
     var working by remember { mutableStateOf<String?>(null) }
     var pendingHighlight by remember { mutableStateOf<Int?>(null) }
+    // Панели уходят сами (13.12.2026, владелец: «пускай они сами тоже
+    // убираются через 5-10 сек, уезжают наверх и вниз»): [BARS_HIDE_MS] без
+    // касания панелей. Пока открыт лист, меню, словарь или есть выделение -
+    // держатся; закрыл - счёт заново.
+    var barsTouched by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val barsHeld = selection != null || lasso || showRate || showSettings || showTools ||
+        showRecap || showChapters || showGuide || showRazbor || showMore || showClaude ||
+        showNotes || showSearch || showGallery || dictWord != null || editing != null || picture != null
+    LaunchedEffect(bars, barsTouched, barsHeld) {
+        if (!bars || barsHeld) return@LaunchedEffect
+        kotlinx.coroutines.delay(BARS_HIDE_MS)
+        bars = false
+    }
     // Что на экране: [offset] - верх (начало страницы или первого абзаца),
     // [shownEnd] - конец видимого. [place] - точное место, с которого пришли
     // из записи; пока оно на экране, местом чтения считается оно, а не верх.
@@ -1113,6 +1129,7 @@ fun ReaderScreen(
                     onShown = { start, end -> offset = start; shownEnd = end },
                     onTap = ::tapText,
                     onToggleBars = { bars = !bars },
+                    onHandTurn = { bars = false },
                     onTaps = { n, root -> selectTaps(n, root) },
                     onLongPress = ::longPress,
                     onLongDrag = ::longDrag,
@@ -1139,6 +1156,7 @@ fun ReaderScreen(
                     onShown = { start, end -> offset = start; shownEnd = end },
                     onTap = ::tapText,
                     onToggleBars = { bars = !bars },
+                    onHandTurn = { bars = false },
                     onTaps = { n, root -> selectTaps(n, root) },
                     onLongPress = ::longPress,
                     onLongDrag = ::longDrag,
@@ -1248,6 +1266,7 @@ fun ReaderScreen(
             Box(
                 Modifier
                     .onSizeChanged { topBarPx = it.height }
+                    .onAnyTouch { barsTouched = android.os.SystemClock.uptimeMillis() }
                     .fillMaxWidth()
                     .padding(top = readerTopInset())
                     .padding(horizontal = maxOf(card.side, BAR_INSET), vertical = 6.dp),
@@ -1314,6 +1333,7 @@ fun ReaderScreen(
             Box(
                 Modifier
                     .onSizeChanged { bottomBarPx = it.height }
+                    .onAnyTouch { barsTouched = android.os.SystemClock.uptimeMillis() }
                     .fillMaxWidth()
                     .padding(bottom = readerBottomInset())
                     .padding(

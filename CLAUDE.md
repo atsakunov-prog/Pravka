@@ -114,7 +114,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     `MaterialTheme.colorScheme` внутри `PaperSheet`, не до него).
   - Читалка во весь экран (`readerFullscreen`), своя яркость
     (`readerBrightness`), насыщенность (`readerWeight`), зоны тапа
-    (`readerTaps`, `tapZone`; с завода «Половины»), смахивание листает или нет
+    (`readerTaps`, `tapZone`; с завода «Края листают» с 13.12, ключ
+    `reader_taps2`), панели уходят сами (`BARS_HIDE_MS`, `barsTouched` /
+    `barsHeld` в `ReaderScreen`, `onAnyTouch`, `onHandTurn`), смахивание листает или нет
     (`readerSwipe` / `readerSwipeOn`, на телефоне с завода нет — лист тапом и
     сразу, `swipe` в `PagedBody`; палец дальше `touchSlop` — не тап, `drifted`
     в `detectReaderTaps`), поворот (`readerOrientation`) — эффектами в

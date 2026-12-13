@@ -258,6 +258,26 @@ fun tapZone(taps: String, x: Float, y: Float, width: Float, height: Float): Int 
 /** Полоса у верха страницы, тап по которой - панели (у «Половин» и «Вперёд везде»). */
 private const val TOP_BAND = 0.15f
 
+/**
+ * Сколько панели читалки стоят без касания, прежде чем уехать (13.12.2026,
+ * владелец: «пускай они сами тоже убираются через 5-10 сек»).
+ */
+const val BARS_HIDE_MS = 7_000L
+
+/**
+ * Любое касание внутри - сигнал «панелью пользуются», жест при этом не
+ * съедается: кнопки и полоска книги работают как прежде. Тянешь полоску -
+ * события идут, и панель не уезжает из-под пальца.
+ */
+fun Modifier.onAnyTouch(block: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            block()
+        }
+    }
+}
+
 /** Слово под этим местом: буквы, цифры и дефис внутри слова («по-моему»). */
 fun wordAt(plain: String, at: Int): IntRange? {
     if (plain.isEmpty()) return null

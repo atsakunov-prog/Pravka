@@ -151,6 +151,8 @@ internal fun ScrollBody(
     /** Тап по тексту; true - съеден (снял выделение, открыл пометку), листать не надо. */
     onTap: (root: Offset) -> Boolean,
     onToggleBars: () -> Unit,
+    /** Пролистнули тапом по краю: панели уходят. */
+    onHandTurn: () -> Unit = {},
     /** Серия тапов в корневых координатах: 2 - слово, 3 - фраза, 4 - абзац. */
     onTaps: (count: Int, root: Offset) -> Unit,
     /** Долгое нажатие; [fallback] - знак на случай, если палец не на строке. */
@@ -255,8 +257,8 @@ internal fun ScrollBody(
                 detectReaderTaps(
                     onTap = { pos ->
                         if (!onTap(pos + origin)) when (tapZone(taps, pos.x, pos.y, size.width.toFloat(), size.height.toFloat())) {
-                            -1 -> scope.launch { pageBack() }
-                            1 -> scope.launch { listState.animateScrollBy(stepForward()) }
+                            -1 -> { onHandTurn(); scope.launch { pageBack() } }
+                            1 -> { onHandTurn(); scope.launch { listState.animateScrollBy(stepForward()) } }
                             else -> onToggleBars()
                         }
                     },

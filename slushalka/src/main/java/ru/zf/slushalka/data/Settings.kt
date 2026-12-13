@@ -144,7 +144,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
          * верха - панели (с 08.12.2026 так с завода); или края листают,
          * середина - панели; или весь экран вперёд, левый край - назад.
          */
-        val readerTaps: String = TAPS_HALVES,
+        val readerTaps: String = TAPS_EDGES,
         /**
          * Смахивание листает. null - как у устройства: на электронной бумаге
          * да (лист там встаёт сразу), на телефоне нет (08.12.2026, владелец:
@@ -347,7 +347,12 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 readerFullscreen = p[KEY_R_FULLSCREEN] ?: true,
                 readerBrightness = p[KEY_R_BRIGHTNESS] ?: -1f,
                 readerWeight = p[KEY_R_WEIGHT]?.takeIf { it in WEIGHTS } ?: WEIGHT_NORMAL,
-                readerTaps = p[KEY_R_TAPS]?.takeIf { it in TAPS } ?: TAPS_HALVES,
+                // Свой ключ с 13.12.2026: «Половины» прежнего ключа - чаще всего
+                // прежний завод, а не выбор, и уходят на «Края»; «Вперёд везде»
+                // выбирают руками - он остаётся.
+                readerTaps = p[KEY_R_TAPS2]?.takeIf { it in TAPS }
+                    ?: p[KEY_R_TAPS]?.takeIf { it == TAPS_FORWARD }
+                    ?: TAPS_EDGES,
                 readerSwipe = p[KEY_R_SWIPE],
                 readerOrientation = p[KEY_R_ORIENT]?.takeIf { it in ORIENTS } ?: ORIENT_AUTO,
                 readerEinkRefresh = p[KEY_R_REFRESH]?.takeIf { it in EINK_REFRESHES } ?: EINK_REFRESH_DEFAULT,
@@ -478,7 +483,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setReaderFullscreen(v: Boolean) = edit { it[KEY_R_FULLSCREEN] = v }
     suspend fun setReaderBrightness(v: Float) = edit { it[KEY_R_BRIGHTNESS] = if (v < 0f) -1f else v.coerceIn(0.01f, 1f) }
     suspend fun setReaderWeight(v: String) = edit { if (v in WEIGHTS) it[KEY_R_WEIGHT] = v }
-    suspend fun setReaderTaps(v: String) = edit { if (v in TAPS) it[KEY_R_TAPS] = v }
+    suspend fun setReaderTaps(v: String) = edit { if (v in TAPS) it[KEY_R_TAPS2] = v }
     suspend fun setReaderSwipe(v: Boolean) = edit { it[KEY_R_SWIPE] = v }
     suspend fun setReaderOrientation(v: String) = edit { if (v in ORIENTS) it[KEY_R_ORIENT] = v }
     suspend fun setReaderEinkRefresh(v: Int) = edit { if (v in EINK_REFRESHES) it[KEY_R_REFRESH] = v }
@@ -943,15 +948,17 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             else -> "Обычно"
         }
 
-        // Тап по странице. «Половины» (с завода с 08.12.2026, владелец:
-        // «поделим страницу напополам: справа - вперёд, слева - назад»):
-        // панели - полоса у верха. «Края» - края листают, середина - панели.
+        // Тап по странице. «Края» (с завода с 13.12.2026, владелец: «края
+        // экрана - перелистывание, а середина - показать или убрать эти две
+        // плашки»): у «Половин» середины нет, панели открывались полосой у
+        // верха, а её закрывала сама верхняя плашка - панели не уходили.
+        // «Половины» - правая вперёд, левая назад, панели - полоса у верха.
         // «Вперёд» - для одной руки: весь экран листает вперёд, назад -
         // только левый край, панели - верхний край.
         const val TAPS_HALVES = "halves"
         const val TAPS_EDGES = "edges"
         const val TAPS_FORWARD = "forward"
-        val TAPS = listOf(TAPS_HALVES, TAPS_EDGES, TAPS_FORWARD)
+        val TAPS = listOf(TAPS_EDGES, TAPS_HALVES, TAPS_FORWARD)
 
         fun tapsLabel(v: String): String = when (v) {
             TAPS_HALVES -> "Половины"
@@ -1154,6 +1161,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         private val KEY_R_BRIGHTNESS = floatPreferencesKey("reader_brightness")
         private val KEY_R_WEIGHT = stringPreferencesKey("reader_weight")
         private val KEY_R_TAPS = stringPreferencesKey("reader_taps")
+        private val KEY_R_TAPS2 = stringPreferencesKey("reader_taps2")
         private val KEY_R_SWIPE = booleanPreferencesKey("reader_swipe")
         private val KEY_R_ORIENT = stringPreferencesKey("reader_orientation")
         private val KEY_DEVICE_PRESET = intPreferencesKey("reader_device_preset")

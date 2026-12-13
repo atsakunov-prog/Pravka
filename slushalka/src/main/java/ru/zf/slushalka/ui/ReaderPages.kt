@@ -172,6 +172,8 @@ internal fun PagedBody(
     /** Тап по тексту; true - съеден (снял выделение, открыл пометку), листать не надо. */
     onTap: (root: Offset) -> Boolean,
     onToggleBars: () -> Unit,
+    /** Лист перевернули тапом или смахиванием: панели уходят, как в любой читалке. */
+    onHandTurn: () -> Unit = {},
     /** Серия тапов в корневых координатах: 2 - слово, 3 - фраза, 4 - абзац. */
     onTaps: (count: Int, root: Offset) -> Unit,
     /** Долгое нажатие; [fallback] - знак на случай, если палец не на строке. */
@@ -576,6 +578,7 @@ internal fun PagedBody(
                                 onToggleBars()
                                 return@detectReaderTaps
                             }
+                            onHandTurn()
                             turnTo(slot + dir, pos.y)
                         },
                         onTaps = { n, pos -> onTaps(n, pos + origin) },
@@ -587,7 +590,10 @@ internal fun PagedBody(
                         },
                         onLongDrag = { pos -> onLongDrag(pos + origin) },
                         // На e-ink лист не едет за пальцем: смахнул - встал.
-                        onSwipe = if (instant && swipe) { dir -> turnTo(pagerState.currentPage + dir, null) } else null,
+                        onSwipe = if (instant && swipe) { dir ->
+                            onHandTurn()
+                            turnTo(pagerState.currentPage + dir, null)
+                        } else null,
                         immediate = { pos ->
                             instant && (inCorner(pos) ||
                                 tapZone(taps, pos.x, pos.y, size.width.toFloat(), size.height.toFloat()) != 0)

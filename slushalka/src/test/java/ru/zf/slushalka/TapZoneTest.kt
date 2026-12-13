@@ -33,10 +33,12 @@ class TapZoneTest {
         assertEquals(1, tapZone(Settings.TAPS_EDGES, 900f, 1000f, w, h))
     }
 
+    /** С 13.12.2026 с завода «Края»: середина - панели, у «Половин» её не было. */
     @Test
-    fun factoryHalvesAndNoSwipeOnPhone() {
+    fun factoryEdgesAndNoSwipeOnPhone() {
         val phone = Settings.Prefs()
-        assertEquals(Settings.TAPS_HALVES, phone.readerTaps)
+        assertEquals(Settings.TAPS_EDGES, phone.readerTaps)
+        assertEquals(Settings.TAPS_EDGES, Settings.TAPS.first())
         assertFalse(phone.readerSwipeOn)
         // Электронная бумага листает смахиванием, как раньше, пока не выбрали иначе
         val eink = phone.copy(readerDevice = Settings.DEVICE_EINK_LOW)
