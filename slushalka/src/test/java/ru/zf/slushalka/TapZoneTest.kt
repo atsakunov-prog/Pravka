@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.zf.slushalka.data.Settings
+import ru.zf.slushalka.ui.swipeBand
 import ru.zf.slushalka.ui.tapZone
 
 /**
@@ -31,6 +32,25 @@ class TapZoneTest {
         assertEquals(-1, tapZone(Settings.TAPS_EDGES, 100f, 1000f, w, h))
         assertEquals(0, tapZone(Settings.TAPS_EDGES, 500f, 1000f, w, h))
         assertEquals(1, tapZone(Settings.TAPS_EDGES, 900f, 1000f, w, h))
+        // 13.12.2026 вечером края шире: треть с лишним с каждой стороны
+        assertEquals(-1, tapZone(Settings.TAPS_EDGES, 340f, 1000f, w, h))
+        assertEquals(1, tapZone(Settings.TAPS_EDGES, 660f, 1000f, w, h))
+        assertEquals(0, tapZone(Settings.TAPS_EDGES, 380f, 1000f, w, h))
+        assertEquals(0, tapZone(Settings.TAPS_EDGES, 620f, 1000f, w, h))
+        // Край листает во всю высоту - и у самого низа
+        assertEquals(1, tapZone(Settings.TAPS_EDGES, 900f, 1990f, w, h))
+    }
+
+    /** Смахивание листает только из средней полосы: снизу - жест к приложениям, сверху - шторка. */
+    @Test
+    fun swipeOnlyFromMiddleBand() {
+        assertTrue(swipeBand(1000f, h))
+        assertTrue(swipeBand(420f, h))
+        assertTrue(swipeBand(1580f, h))
+        assertFalse(swipeBand(1900f, h))
+        assertFalse(swipeBand(1650f, h))
+        assertFalse(swipeBand(50f, h))
+        assertFalse(swipeBand(350f, h))
     }
 
     /** С 13.12.2026 с завода «Края»: середина - панели, у «Половин» её не было. */

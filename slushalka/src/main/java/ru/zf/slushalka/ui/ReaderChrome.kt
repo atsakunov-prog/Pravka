@@ -132,6 +132,11 @@ suspend fun PointerInputScope.detectReaderTaps(
      * у края тогда выделяется долгим нажатием, а не двойным тапом.
      */
     immediate: (Offset) -> Boolean = { false },
+    /**
+     * Откуда смахивание листает: палец, начавший вне полосы, - жест к
+     * системе, не к книге (13.12.2026, [swipeBand]).
+     */
+    swipeFrom: (Offset) -> Boolean = { true },
 ) = coroutineScope {
     var series = 0
     var lastUp = 0L
@@ -148,6 +153,10 @@ suspend fun PointerInputScope.detectReaderTaps(
         if (joins) single?.cancel()
         var cancelled = false
         var swiped = 0f
+        var lifted = false
+        // Смахивание у верха и низа экрана не листает: там шторка и жест к
+        // другому приложению. Такой палец - просто «уехал», как без смахивания.
+        val swipeHere = onSwipe != null && swipeFrom(down.position)
         // Палец уехал дальше дрожи - это жест, а не тап: смахивание снизу к
         // другому приложению, прокрутка, промах. Ни листать, ни выделять от
         // него нельзя (08.12.2026: без смахивания страницы тап - единственный
@@ -162,19 +171,38 @@ suspend fun PointerInputScope.detectReaderTaps(
                 if (event.changes.any { it.isConsumed }) { cancelled = true; break }
                 val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
                 val moved = change.position - down.position
-                if (onSwipe != null && kotlin.math.abs(moved.x) > swipeSlop && kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y) * 1.3f) {
+                if (swipeHere && kotlin.math.abs(moved.x) > swipeSlop && kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y) * 1.3f) {
                     swiped = moved.x
+                    lifted = !change.pressed
                     break
                 }
                 if (moved.getDistance() > viewConfiguration.touchSlop) {
                     drifted = true
                     // Без смахивания ждать нечего; со смахиванием палец ещё
                     // может уйти вбок - тогда это оно.
-                    if (onSwipe == null) break
+                    if (!swipeHere) break
                 }
                 if (!change.pressed) { result = change; break }
             }
             result
+        }
+        // Палец уехал, но до вбок на swipeSlop не добрался, пока шло время
+        // долгого нажатия: медленное смахивание или занятый кадр. Долгим
+        // нажатием он уже не станет - ждём, куда доедет, иначе жест молча
+        // пропадал (13.12.2026: на эмуляторе - каждое третье смахивание).
+        if (up == null && drifted && swipeHere && swiped == 0f && !cancelled) {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.any { it.isConsumed }) break
+                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
+                val moved = change.position - down.position
+                if (kotlin.math.abs(moved.x) > swipeSlop && kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y) * 1.3f) {
+                    swiped = moved.x
+                    lifted = !change.pressed
+                    break
+                }
+                if (!change.pressed) break
+            }
         }
         if (drifted && swiped == 0f) {
             series = 0
@@ -184,7 +212,10 @@ suspend fun PointerInputScope.detectReaderTaps(
             // Остаток смахивания - тот же палец: доедаем, лист встаёт сразу.
             series = 0
             onSwipe?.invoke(if (swiped < 0f) 1 else -1)
-            do {
+            // Быстрый взмах узнаётся уже на подъёме пальца - тогда доедать
+            // нечего: ждать «отпустил» значило съесть следующий жест целиком
+            // (13.12.2026: на эмуляторе каждое второе смахивание пропадало).
+            if (!lifted) do {
                 val event = awaitPointerEvent()
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
@@ -233,9 +264,10 @@ suspend fun PointerInputScope.detectReaderTaps(
 /**
  * Куда ведёт тап по странице: -1 - назад, +1 - вперёд, 0 - панели.
  * «Половины» - правая вперёд, левая назад, панели - полоса у верха.
- * «Края листают» - края листают, середина - панели. «Вперёд везде» - для
- * одной руки: назад только левый край, панели - верхняя полоса, остальное
- * вперёд.
+ * «Края листают» - края листают, середина - панели (края по [EDGE] ширины;
+ * 13.12.2026 вечером шире, владелец: «побольше сбоку области для
+ * перелистывания»). «Вперёд везде» - для одной руки: назад только левый край,
+ * панели - верхняя полоса, остальное вперёд.
  */
 fun tapZone(taps: String, x: Float, y: Float, width: Float, height: Float): Int = when (taps) {
     ru.zf.slushalka.data.Settings.TAPS_HALVES -> when {
@@ -249,14 +281,56 @@ fun tapZone(taps: String, x: Float, y: Float, width: Float, height: Float): Int 
         else -> 1
     }
     else -> when {
-        x < width * 0.28f -> -1
-        x > width * 0.72f -> 1
+        x < width * EDGE -> -1
+        x > width * (1f - EDGE) -> 1
         else -> 0
     }
 }
 
 /** Полоса у верха страницы, тап по которой - панели (у «Половин» и «Вперёд везде»). */
 private const val TOP_BAND = 0.15f
+
+/** Край «Края листают»: доля ширины с каждой стороны (была 0,28 - середина 44 %). */
+const val EDGE = 0.36f
+
+/**
+ * Смахивание листает, только если палец начал в средней полосе по высоте
+ * (13.12.2026, владелец: «по вертикали посередине перелистывание свайпом.
+ * Так, чтобы свайпы снизу экрана не листали страницу. И сверху тоже»).
+ * Снизу - жест к другому приложению (08.12.2026 он листал книгу), сверху -
+ * шторка. Тап по краю листает во всю высоту, как раньше.
+ */
+fun swipeBand(y: Float, height: Float): Boolean =
+    y >= height * SWIPE_EDGE && y <= height * (1f - SWIPE_EDGE)
+
+/** Сколько высоты сверху и снизу смахивание не листает. */
+const val SWIPE_EDGE = 0.2f
+
+/**
+ * Пейджер и загиб под пальцем ловят смахивание сами - им полосу
+ * [swipeBand] ставит этот сторож: палец, начавший у верха или низа и
+ * уехавший дальше дрожи, съедается на первом проходе, и лист за ним не
+ * едет. Тап у верха и низа не трогает - он ещё не уехал. Перо и мышь мимо.
+ */
+fun Modifier.swipeBandGuard(enabled: Boolean): Modifier = if (!enabled) this else pointerInput(Unit) {
+    awaitEachGesture {
+        val pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+        val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+        if (down.type != androidx.compose.ui.input.pointer.PointerType.Touch) return@awaitEachGesture
+        if (swipeBand(down.position.y, size.height.toFloat())) return@awaitEachGesture
+        val slop = viewConfiguration.touchSlop
+        var gone = false
+        while (true) {
+            val event = awaitPointerEvent(pass)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            // Пейджер берёт жест, когда ход по оси дорос до той же дрожи, -
+            // сторож срабатывает не позже и раньше него по проходу.
+            if (!gone && (change.position - down.position).getDistance() >= slop) gone = true
+            if (gone) event.changes.forEach { it.consume() }
+            if (!change.pressed) break
+        }
+    }
+}
 
 /**
  * Сколько панели читалки стоят без касания, прежде чем уехать (13.12.2026,

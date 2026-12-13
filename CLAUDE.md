@@ -117,9 +117,11 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     (`readerTaps`, `tapZone`; с завода «Края листают» с 13.12, ключ
     `reader_taps2`), панели уходят сами (`BARS_HIDE_MS`, `barsTouched` /
     `barsHeld` в `ReaderScreen`, `onAnyTouch`, `onHandTurn`), смахивание листает или нет
-    (`readerSwipe` / `readerSwipeOn`, на телефоне с завода нет — лист тапом и
-    сразу, `swipe` в `PagedBody`; палец дальше `touchSlop` — не тап, `drifted`
-    в `detectReaderTaps`), поворот (`readerOrientation`) — эффектами в
+    (`readerSwipe` / `readerSwipeOn`, на телефоне с завода «Сразу» — лист тапом
+    и смахиванием без анимации, `swipe` в `PagedBody`; палец дальше `touchSlop` — не тап, `drifted`
+    в `detectReaderTaps`; с 13.12 смахивание листает только из средней полосы
+    по высоте — `swipeBand`, `swipeFrom`, у пейджера и загиба — сторож
+    `swipeBandGuard`; края «Края листают» — `EDGE` 36 %), поворот (`readerOrientation`) — эффектами в
     начале `ReaderScreen`; отступы страницы и панелей — `readerTopInset()` /
     `readerBottomInset()` (строка состояния ∪ вырез камеры), разбивка и рисунок
     берут одно число; у листа во весь экран (плоско, «Бумага») в режиме «во

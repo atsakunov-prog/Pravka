@@ -243,14 +243,18 @@ private fun PageTab(app: SlushalkaApp) {
 
     if (paged && !prefs.readerEink) {
         Label("Перелистывание")
-        ChipRow(listOf(false, true), prefs.readerSwipeOn, { if (it) "Смахиванием" else "Тапом, сразу" }) {
+        ChipRow(listOf(false, true), prefs.readerSwipeOn, { if (it) "Лист за пальцем" else "Сразу" }) {
             scope.launch { s.setReaderSwipe(it) }
         }
         if (prefs.readerSwipeOn) {
             Spacer(Modifier.height(8.dp))
             TurnChips(app)
+            PaperNote(
+                "Смахивание листает из середины экрана по высоте: у верха и низа - шторка и жест к другому приложению.",
+                Modifier.padding(top = 6.dp),
+            )
         } else PaperNote(
-            "Лист меняется тапом и сразу, без анимации. Смахивание не листает - жест к другому приложению книгу не тронет.",
+            "Лист встаёт сразу, без анимации: тап по краю или смахивание посередине экрана. У верха и низа смахивание не листает - шторка и жест к другому приложению книгу не тронут.",
             Modifier.padding(top = 6.dp),
         )
     }
@@ -258,7 +262,7 @@ private fun PageTab(app: SlushalkaApp) {
         PaperToggle(
             "Листать смахиванием",
             prefs.readerSwipeOn,
-            hint = "Смахнул вбок - лист встал сразу. Выключено - только тап и кнопки.",
+            hint = "Смахнул вбок посередине экрана - лист встал сразу. Выключено - только тап и кнопки.",
         ) { scope.launch { s.setReaderSwipe(it) } }
     }
 

@@ -186,9 +186,11 @@ internal fun PagedBody(
     /** Листать без анимации - на электронной бумаге каждый кадр мерцает. */
     instant: Boolean,
     /**
-     * Смахивание листает. Нет - лист меняется только тапом и кнопками и
-     * встаёт сразу, как на электронной бумаге: ни пейджер, ни загиб пальца не
-     * ловят (08.12.2026, жест к другому приложению листал книгу).
+     * Телефон: лист едет за пальцем (пейджер, загиб). Нет - лист встаёт
+     * сразу, как на электронной бумаге: тапом, кнопками и смахиванием из
+     * средней полосы ([swipeBand]; 08.12.2026 жест к другому приложению
+     * листал книгу - тогда смахивание сняли совсем, 13.12.2026 вернули
+     * полосой). На e-ink - листает ли смахивание вообще.
      */
     swipe: Boolean,
     /** Как делить экран тапом: Settings.TAPS_*. */
@@ -554,6 +556,8 @@ internal fun PagedBody(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { origin = it.positionInRoot() }
+                // Лист за пальцем (пейджер, загиб) - только из средней полосы.
+                .swipeBandGuard(!still)
                 .curlDrag(
                     state = curl, pager = pagerState, scope = scope, enabled = curlOn,
                     pan = shape.half, leafTurn = leafTurn, sheet = sheetOf,
@@ -590,10 +594,13 @@ internal fun PagedBody(
                         },
                         onLongDrag = { pos -> onLongDrag(pos + origin) },
                         // На e-ink лист не едет за пальцем: смахнул - встал.
-                        onSwipe = if (instant && swipe) { dir ->
+                        // На телефоне «Сразу» - так же (13.12.2026: смахивание
+                        // вернулось, но только из средней полосы, swipeFrom).
+                        onSwipe = if (if (instant) swipe else !swipe) { dir ->
                             onHandTurn()
                             turnTo(pagerState.currentPage + dir, null)
                         } else null,
+                        swipeFrom = { pos -> swipeBand(pos.y, size.height.toFloat()) },
                         immediate = { pos ->
                             instant && (inCorner(pos) ||
                                 tapZone(taps, pos.x, pos.y, size.width.toFloat(), size.height.toFloat()) != 0)
