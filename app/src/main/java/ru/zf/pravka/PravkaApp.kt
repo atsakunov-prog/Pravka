@@ -482,6 +482,11 @@ class PravkaApp : Application() {
     // (settings.delaBackendFlow); Todoist пока не удалён, чтобы было куда
     // откатиться.
     val delaStore by lazy { ru.zf.pravka.data.DelaStore(this) }
+
+    /** Календари телефона — в Дела, помощнику (15.12.2026, `docs/dela.md` «Календарь телефона — помощнику»). */
+    val phoneCal by lazy {
+        ru.zf.pravka.data.PhoneCalSync(this, delaSync, { delaStore.view.value.features }, appScope, { eventLog.add(it) })
+    }
     val delaSync: ru.zf.pravka.data.DelaSync by lazy {
         ru.zf.pravka.data.DelaSync(
             this, httpClient, delaStore, appScope, { eventLog.add(it) },

@@ -688,6 +688,7 @@ private fun UpdatesCard(app: PravkaApp) {
  */
 @Composable
 private fun ButtonsSettings(app: PravkaApp) {
+    val context = LocalContext.current
     val scope = app.appScope
     val settings = app.settings
     val z by settings.zEnabledFlow.collectAsState(initial = true)
@@ -721,6 +722,20 @@ private fun ButtonsSettings(app: PravkaApp) {
                 helper.isNotBlank() -> "наговорил — помощник записал дела, покупки, встречи; ответ — здесь и в Telegram"
                 else -> "наговорил — задачи в Дела"
             }, enabled = dOn)
+        if (helper.isNotBlank()) {
+            // Календари телефона — помощнику (15.12.2026, data/PhoneCalSync.kt): включить — вопрос Android о доступе,
+            // выключить — его же настройки приложения (отозвать доступ из Правки нельзя).
+            val calLine by app.phoneCal.line.collectAsState()
+            val calOn = remember(calLine) { app.phoneCal.hasPermission() }
+            PaperToggle("Календарь — помощнику", calOn, { v ->
+                val i = if (v) android.content.Intent(context, ru.zf.pravka.trigger.CalPermissionActivity::class.java)
+                else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }, hint = calLine.ifBlank {
+                if (calOn) "помощник видит календари телефона, когда ты занята; только чтение" else "помощник не видит календарь телефона"
+            })
+        }
         PaperToggle("Деньги «₽»", m && mOn, { v -> scope.launch { settings.setMEnabled(v) } },
             hint = if (mOn) "наговорил трату — плашка с суммой и «ОК»" else off, enabled = mOn)
         PaperToggle(

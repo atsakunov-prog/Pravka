@@ -216,6 +216,13 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:exported="false" />
+        <!-- Календарь телефона — помощнику (15.12.2026, data/PhoneCalSync.kt): вопрос о доступе из уведомления. -->
+        <activity
+            android:name=".trigger.CalPermissionActivity"
+            android:theme="@style/Theme.Transparent"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="false" />
 
         <!-- Еда снимком, из галереи или строкой без вкладки «Еда» (22.10.2026). Без noHistory: камера выходит
              вперёд, и окно с noHistory закрылось бы, не дождавшись снимка. -->

@@ -665,7 +665,12 @@ class PravkaAccessibilityService : AccessibilityService() {
                 refreshHandles()
             }
         }
-        scope.launch { app.settings.helperFlow.collect { cachedHelper = it } }
+        scope.launch {
+            app.settings.helperFlow.collect {
+                cachedHelper = it
+                if (it.isBlank()) app.phoneCal.unwatch()   // помощника сняли — календарь телефона больше не слушаем
+            }
+        }
         scope.launch {
             withMode(app.settings.rEnabledFlow, ru.zf.pravka.data.Profile.Mode.DELA).collect {
                 cachedREnabled = it
@@ -3303,6 +3308,9 @@ class PravkaAccessibilityService : AccessibilityService() {
                     // отложила), и серверу — показывает ли телефон (бот ждёт 10 минут или шлёт сразу).
                     runCatching { app.reminders.syncSetting() }
                     runCatching { app.reminders.fire("тик") }
+                    // Календари телефона — помощнику (15.12.2026): только у кого он есть — cal.put заменяет окно
+                    // календаря своего человека, а у владельца его кладёт зеркало Google службы встреч.
+                    if (cachedHelper.isNotBlank()) runCatching { app.phoneCal.tick() }
                 }
                 else if (zasechka) runCatching { app.todoistSync.flushLinks() }
             }

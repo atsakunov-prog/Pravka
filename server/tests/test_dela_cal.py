@@ -146,3 +146,27 @@ def test_contract_example(dela):
     assert got["evt-trip"]["last_day"] == "2026-11-29" and got["evt-trip"]["busy"] is False and got["evt-trip"]["location"] == "Казань"
     assert set(got["evt-call-1"]) == {"id", "title", "all_day", "day", "last_day", "start", "end", "end_day", "mins", "location", "link",
                                       "url", "task_id", "busy"}
+
+
+def test_phone_window_of_family_member(dela):
+    """Календари телефона — помощнику (15.12.2026, app core/PhoneCal.kt): Правка человека с помощником кладёт окно
+    своими событиями своим токеном — поля и вид, как их шлёт телефон; владельцу и другим их не видно."""
+    d = today(dela)
+    a, b = d - dt.timedelta(days=7), d + dt.timedelta(days=56)
+    phone = [
+        {"id": "phone:42:1", "title": "Маникюр", "location": "Салон", "busy": True, "all_day": False,
+         "start": at(d, "10:00"), "end": at(d, "11:30")},
+        {"id": "phone:7:2", "title": "Поездка", "location": "", "busy": False, "all_day": True,
+         "start_day": str(d + dt.timedelta(days=1)), "end_day": str(d + dt.timedelta(days=2))},
+    ]
+    r = put(dela, phone, a, b, user="marianna")
+    assert (r["ok"], r["put"]) == (True, 2)
+    got = {e["id"]: e for e in cal(dela, user="marianna")["events"]}
+    assert (got["phone:42:1"]["start"], got["phone:42:1"]["end"], got["phone:42:1"]["mins"]) == ("10:00", "11:30", 90)
+    assert got["phone:42:1"]["location"] == "Салон" and got["phone:42:1"]["busy"] is True
+    assert (got["phone:7:2"]["all_day"], got["phone:7:2"]["busy"]) == (True, False)
+    assert str(got["phone:7:2"]["last_day"]) == str(d + dt.timedelta(days=2))
+    assert cal(dela)["events"] == []          # владельцу её календарь не виден
+    # Следующая присылка без события (отменила на телефоне) — оно уходит и из Дел.
+    r = put(dela, phone[:1], a, b, user="marianna")
+    assert (r["removed"], [e["id"] for e in cal(dela, user="marianna")["events"]]) == (1, ["phone:42:1"])
