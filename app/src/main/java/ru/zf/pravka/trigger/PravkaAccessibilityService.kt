@@ -180,6 +180,8 @@ class PravkaAccessibilityService : AccessibilityService() {
     /** Серая «отмена» у «Д»: ближайший итог тейка выбрасывается. */
     @Volatile internal var rDiscard = false
     @Volatile internal var cachedREnabled = true
+    /** Помощник человека (`settings.helper` из Дел, 15.12.2026): «Д» передаёт фразу ему — приглашение в пилюле своё. */
+    @Volatile internal var cachedHelper = ""
     internal var micRequestForRaznoska = false
     /**
      * Наговор, заказанный вкладкой «Дела» (причина отказа от предложения):
@@ -663,6 +665,7 @@ class PravkaAccessibilityService : AccessibilityService() {
                 refreshHandles()
             }
         }
+        scope.launch { app.settings.helperFlow.collect { cachedHelper = it } }
         scope.launch {
             withMode(app.settings.rEnabledFlow, ru.zf.pravka.data.Profile.Mode.DELA).collect {
                 cachedREnabled = it

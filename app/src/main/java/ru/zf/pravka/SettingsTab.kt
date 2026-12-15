@@ -713,8 +713,14 @@ private fun ButtonsSettings(app: PravkaApp) {
         val eOn = on(ru.zf.pravka.data.Profile.Mode.FOOD)
         PaperToggle("Засечка «З»", z && zOn, { v -> scope.launch { settings.setZEnabled(v) } },
             hint = if (zOn) "видна всегда, в любом приложении" else off, enabled = zOn)
-        PaperToggle("Дело «Д»", d && dOn, { v -> scope.launch { settings.setREnabled(v) } },
-            hint = if (dOn) "наговорил — задачи в Дела" else off, enabled = dOn)
+        // Помощник человека (15.12.2026, docs/dela.md «Помощник с «Д»»): у кого он есть, «Д» передаёт фразу ему.
+        val helper by settings.helperFlow.collectAsState(initial = "")
+        PaperToggle(if (helper.isNotBlank()) "Помощник «Д»" else "Дело «Д»", d && dOn, { v -> scope.launch { settings.setREnabled(v) } },
+            hint = when {
+                !dOn -> off
+                helper.isNotBlank() -> "наговорил — помощник записал дела, покупки, встречи; ответ — здесь и в Telegram"
+                else -> "наговорил — задачи в Дела"
+            }, enabled = dOn)
         PaperToggle("Деньги «₽»", m && mOn, { v -> scope.launch { settings.setMEnabled(v) } },
             hint = if (mOn) "наговорил трату — плашка с суммой и «ОК»" else off, enabled = mOn)
         PaperToggle(

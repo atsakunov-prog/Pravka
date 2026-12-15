@@ -22,7 +22,8 @@ internal object LastCapture {
         private set
 
     fun set(r: Capture.Result) {
-        if (r.items.isEmpty()) return
+        // Ответ помощника (15.12.2026) — его строки, а не записи захвата: отменять «Отменить последнее» нечего.
+        if (r.items.isEmpty() || r.by == ru.zf.pravka.core.Dela.BY_HELPER) return
         result = r
         at = System.currentTimeMillis()
     }

@@ -63,7 +63,9 @@ fun PravkaAccessibilityService.onRaznoskaTap() {
 /** Приглашение говорить в бегущей строке «Д» — одно на оба движка. */
 /** Надпись в пилюле «Д», пока слов нет. Тап посередине — по-прежнему набор. */
 internal fun PravkaAccessibilityService.raznoskaTickerPrompt(): String =
-    rTabPrompt.takeIf { rTabSink != null && it.isNotBlank() } ?: listenHint()
+    rTabPrompt.takeIf { rTabSink != null && it.isNotBlank() }
+        ?: if (cachedHelper.isNotBlank()) ru.zf.pravka.core.PillHint.say(app.profileStore.current?.name, "что передать помощнику?")
+        else listenHint()
 
 internal fun PravkaAccessibilityService.startRaznoskaCapture() {
     rButton?.hideInput()

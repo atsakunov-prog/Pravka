@@ -16,7 +16,7 @@
 | GET  /api/me | кто я; look — шапка веба: домен общей куки темы, значок «Ковчега», соседние сервисы (только владельцу), меню Ковчега (menu, только владельцу) и токены вида (tokens) из Свода ui.menu / ui.look — нет записи или кривая, заводские (kovcheg_ui.py) |
 | GET  /api/sync?since=N | всё изменившееся после N (телефон, веб); владельцу — ещё zasechka: команды Засечки из веба, ждущие телефона (zasechka.py) |
 | POST /api/ops | пачка операций с op_id (офлайн-очередь) |
-| GET  /api/view/<имя> | готовый список: now («Сейчас» — отмеченное), today («Сегодня» — срок сегодня), all («Все дела», просроченное сверху; later — старое имя), morning, new, waiting, person, quick, project, week, search; CRM — pipeline, clients, client, deal (с журналом), dossier, ties, money; встречи — meetings?sphere&q&project_id&person_id&sort&since&until&archived, meeting?id или ref (meetings.py); «Когда» — when?q=фраза&local=1&date=1: срок и напоминание словами в поля дела (when.py; без local непонятое — Claude); дайджест Telegram — digest?days=2&limit или id / ref: последняя сводка и список, только владельцу (digest.py; приём — операция digest.put от службы дайджеста, последняя сводка — ещё и полем digest синка); страницы-двойники телефона (только владельцу, twins.py) — day?day, zasechka?day, pravka?days&until, pogoda; настройки телефона — phone?device=: свои телефоны, схема и значения одного, ждущие правки и журнал (phone.py; снимок — операция phone.snapshot от телефона, правка — phone.set из веба, ждущие правки — полем phone синка); «Сейчас на завтра» — plan: шапка блока, отмеченное заранее, stats (plan.py, только владельцу) |
+| GET  /api/view/<имя> | готовый список: now («Сейчас» — отмеченное), today («Сегодня» — срок сегодня), all («Все дела», просроченное сверху; later — старое имя), morning, new, waiting, person, quick, project, week, search; CRM — pipeline, clients, client, deal (с журналом), dossier, ties, money; встречи — meetings?sphere&q&project_id&person_id&sort&since&until&archived, meeting?id или ref (meetings.py); «Когда» — when?q=фраза&local=1&date=1: срок и напоминание словами в поля дела (when.py; без local непонятое — Claude); дайджест Telegram — digest?days=2&limit или id / ref: последняя сводка и список, только владельцу (digest.py; приём — операция digest.put от службы дайджеста, последняя сводка — ещё и полем digest синка); страницы-двойники телефона (только владельцу, twins.py) — day?day, zasechka?day, pravka?days&until, pogoda; настройки телефона — phone?device=: свои телефоны, схема и значения одного, ждущие правки и журнал (phone.py; снимок — операция phone.snapshot от телефона, правка — phone.set из веба, ждущие правки — полем phone синка); «Сейчас на завтра» — plan: шапка блока, отмеченное заранее, stats (plan.py, только владельцу); фразы, которые ждут помощника человека, — helper_inbox?wait=N (долгий опрос службы помощника, capture.py) |
 | GET  /api/task/<id или номер> | дело с комментариями, журналом и откуда оно (origin) |
 | POST /api/parse | {"text", "project_id"?, "person_id"?} — Claude режет текст на дела и заводит их; ответ — номер задания |
 | GET  /api/parse/<номер> | run, пока думает; потом done с делами и заметками или error |
@@ -53,7 +53,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import ask, db, debug, family, family_claude, kovcheg_ui, llm, parse, remind, store, tokens, twins, when
+from . import ask, capture, db, debug, family, family_claude, kovcheg_ui, llm, parse, remind, store, tokens, twins, when
 from . import guard as claude_guard  # защита от петли (аудит №12); имя guard у API — обёртка маршрутов
 from .config import Config
 from pravka_archive import sluh  # дверь «Слуха» одна на архив и Дела (договор contract/sluh.json)
@@ -428,6 +428,14 @@ def build(cfg: Config) -> Starlette:
                 log.exception("«когда» %s", who.name)
                 return _json({"ok": False, "error": f"Claude недоступен: {type(e).__name__} — напиши проще"})
             return _json(out)
+        if name == "helper_inbox" and "wait" in request.query_params and not _scope(who):
+            # Долгий опрос службы помощника (15.12.2026, capture.helper_wait): фраза с «Д» уходит ей за доли секунды,
+            # а служба стучится раз в полминуты. Без wait — обычный вид ниже.
+            try:
+                wait = float(request.query_params["wait"])
+            except ValueError:
+                wait = 0.0
+            return _json({"ok": True, **(await capture.helper_wait(url, who.user, wait))})
         params = {k: v for k, v in request.query_params.items()
                   if k in {"sphere", "person_id", "project_id", "deal_id", "q", "status", "closed_days",
                            # Свод и «кто это» (06.10.2026)
@@ -782,7 +790,6 @@ def build(cfg: Config) -> Starlette:
     # «ждёт модели» в копии так и висело бы. Тесты (TestClient) его не включают: им фон не нужен.
     lifespan = None
     if os.environ.get("DELA_CAPTURE_LOOP") == "1":
-        from . import capture
 
         @contextlib.asynccontextmanager
         async def lifespan(app):

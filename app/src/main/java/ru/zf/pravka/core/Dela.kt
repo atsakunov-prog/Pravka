@@ -1371,6 +1371,15 @@ object Dela {
     /** Сервер раскладывает моделью то, что правило не узнало (`lane: auto`). */
     const val FEATURE_CAPTURE_MODEL = "capture_model"
 
+    /**
+     * Помощник человека (15.12.2026, `docs/dela.md` «Помощник с «Д»»): у кого в `/api/me` `settings.helper`, фразы
+     * захвата разбирает его помощник, а не Дела; ответ — тем же итогом захвата (`by: helper`).
+     */
+    const val FEATURE_HELPER = "helper"
+
+    /** `by` итога захвата, который разобрал (или ждёт) помощник: кнопок поправки и «Отменить» у него нет. */
+    const val BY_HELPER = "helper"
+
     /** Идеи: `idea.add`, `idea.set`, поле `ideas` синка. */
     const val FEATURE_IDEAS = "ideas"
 

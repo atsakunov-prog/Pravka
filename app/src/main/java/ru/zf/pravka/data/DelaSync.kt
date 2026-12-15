@@ -106,6 +106,12 @@ class DelaSync(
     @Volatile var onZasechka: (suspend (JSONArray) -> Unit)? = null
 
     /**
+     * Помощник человека (15.12.2026, `docs/dela.md` «Помощник с «Д»»): `settings.helper` из `/api/me` — «fam» или пусто.
+     * Ставит `PravkaApp` (настройка телефона: «Д» подписана «Помощник» и один раз встаёт на стекло).
+     */
+    @Volatile var onHelper: (suspend (String) -> Unit)? = null
+
+    /**
      * Лента Засечки на сервере (26.10.2026, `ZasechkaServer`): версия ленты, которую телефон уже взял, — в запрос синка
      * (`&zas=`), чтобы окно ленты ехало, только когда она сменилась; null — лента ещё здесь (параметра нет).
      */
@@ -315,6 +321,10 @@ class DelaSync(
             }
             // Порядок «Сейчас» (записка отладки 8, 18.10.2026) — там же, в настройках человека; старый сервер — пусто.
             store.setServerNowOrder(me.optJSONObject("settings")?.optJSONArray("now_order"))
+            // Помощник человека (15.12.2026): у кого он есть, фразы «Д» разбирает он — «Д» подписана «Помощник».
+            if (ru.zf.pravka.core.Dela.FEATURE_HELPER in store.view.value.features) {
+                onHelper?.invoke(me.optJSONObject("settings")?.optString("helper").orEmpty())
+            }
             keepNav(me)
             keepIcon(me)
         }.onFailure { e -> log("дела: /api/me (фильтры, меню Ковчега) — ${why(e)}") }

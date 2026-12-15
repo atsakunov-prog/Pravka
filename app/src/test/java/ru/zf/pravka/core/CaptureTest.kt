@@ -192,6 +192,23 @@ class CaptureTest {
         assertEquals("Отправляю «купить магний»…", Capture.line(pending))
     }
 
+    @Test
+    fun `ответ помощника — первая строка в пилюле, все строки по тапу, без кнопок`() {
+        // Помощник человека (15.12.2026, раздел helper контракта): ответ встаёт итогом захвата с by «helper».
+        val h = contract().getJSONObject("helper")
+        val wait = Capture.parse(h.getJSONObject("say").getJSONObject("response").getJSONObject("capture"))!!
+        assertEquals(Capture.Status.PENDING, wait.status)
+        assertEquals(Dela.BY_HELPER, wait.by)
+        assertTrue(Capture.line(wait).startsWith("Передал помощнику"))
+        val r = Capture.parse(h.getJSONObject("answer").getJSONObject("response").getJSONObject("capture"))!!
+        assertTrue(r.done)
+        assertEquals(Dela.BY_HELPER, r.by)
+        assertEquals("🛒 В покупки: молоко", Capture.line(r))
+        assertEquals(listOf("🛒 В покупки: молоко", "⏰ Напомню завтра в 08:00: Взять форму"), Capture.rows(r))
+        assertTrue("у ответа помощника поправлять нечего", r.lineChips.isEmpty())
+        assertTrue("и отменять тоже", Capture.cancelAll(r).isEmpty())
+    }
+
     // ------------------------------------------------------------ развилка и промпт
 
 

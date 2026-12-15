@@ -490,6 +490,8 @@ class PravkaApp : Application() {
         ).also { sync ->
             // Команды Засечки из веба (docs/zasechka.md «Команды из веба»): синк отдаёт их сюда.
             sync.onZasechka = { cmds -> zasechkaWeb.onSync(cmds) }
+            // Помощник человека (15.12.2026, docs/dela.md «Помощник с «Д»»): «Д» — его кнопка.
+            sync.onHelper = { h -> settings.setHelper(h) }
             // Лента на сервере (26.10.2026): передача, окно ленты в синке и в ответах на правки.
             zasechkaServer.install(sync)
             sync.listen { resp -> claudeSpend.onSync(resp) }

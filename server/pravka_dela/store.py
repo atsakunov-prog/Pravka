@@ -54,7 +54,11 @@ TASK_FIELDS = {
 FEATURES = ["remind", "svod", "people", "dictations", "groups", "krug", "meetings", "tree", "place", "options",
             "digest", "zasechka", "phone", "spend", "digest_crm", "people_new", "people_link", "meeting_touch", "deal_steps",
             "privacy", "context_index", "claude_guard", "nest", "debug", "capture", "capture_model", "ideas", "did",
-            "remind_phone", "speaker_link", "people_final", "plan", "asks", "talk_answers", "todo", "zas", "cal", "rhythm"]
+            "remind_phone", "speaker_link", "people_final", "plan", "asks", "talk_answers", "todo", "zas", "cal", "rhythm",
+            "helper"]
+# «helper» — помощник человека (15.12.2026, capture.py): у кого в настройках helper (команда `helper`), capture.say
+# не раскладывает сам — фраза ждёт его помощника (вид helper_inbox токеном человека, ответ — операцией capture.helper,
+# итог — тем же видом capture). Телефон по settings.helper в /api/me ставит такому человеку кнопку «Д» — «Помощник».
 # «rhythm» — регулярное и нерегулярное (01.12.2026, rhythm.py): вид rhythm — выполнения дел с повтором по дням недели и
 # по неделям из книги выполнений и сколько сделано нерегулярного; веб собирает «Распорядок» и страницу «Ритм».
 # «cal» — календарь Google рядом с делами (dela_0040, 23.11.2026, cal.py): операция cal.put (служба встреч кладёт окно
@@ -912,6 +916,9 @@ def op_user_settings(conn, user, op):
     data = op.get("settings")
     if not isinstance(data, dict) or not data:
         raise OpError("настройки — словарь")
+    if "helper" in data:
+        # Помощника ставит владелец командой helper (capture.py): без службы помощника фразы ждали бы его вечно.
+        raise OpError("помощника ставит владелец (команда helper)")
     row = conn.execute(
         "UPDATE crm.users SET settings = settings || %s WHERE id = %s RETURNING id, settings", (Jsonb(data), user)
     ).fetchone()
@@ -2934,7 +2941,10 @@ def _late(name: str):
 
 HANDLERS["capture.say"] = _late("op_capture_say")
 HANDLERS["capture.move"] = _late("op_capture_move")
+# Помощник человека (15.12.2026, capture.py): ответ на фразу и очередь фраз для службы помощника.
+HANDLERS["capture.helper"] = _late("op_capture_helper")
 VIEWS["capture"] = _late("view_capture")
+VIEWS["helper_inbox"] = _late("view_helper_inbox")
 VIEWS["reminders"] = _late("view_reminders")
 VIEWS["kuda"] = _late("view_kuda")
 # «Подскажи» двумя заходами (шаг 2 петли): вид asks — фаза, группы, «ждут от тебя» (asks.py; штамп — op_suggestion_create).

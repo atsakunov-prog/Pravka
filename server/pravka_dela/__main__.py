@@ -140,6 +140,28 @@ def cmd_family(args) -> int:
     return 0
 
 
+def cmd_helper(args) -> int:
+    """Помощник человека (15.12.2026, capture.py): его фразы с «Д», «З» и «сказать» не раскладывают правило и модель Дел —
+    их забирает его помощник (сейчас один — семейный, «fam», служба встреч на компе) и отвечает итогом захвата.
+    Телефон по settings.helper ставит такому человеку кнопку «Д» — «Помощник». Без аргументов — у кого помощник."""
+    cfg = config_mod.load(args.env)
+    with db.session(cfg.db_url, "system", "svc:cli") as conn:
+        if args.user:
+            if args.off:
+                row = conn.execute("UPDATE crm.users SET settings = settings - 'helper' WHERE id = %s RETURNING id",
+                                   (args.user,)).fetchone()
+            else:
+                row = conn.execute("UPDATE crm.users SET settings = settings || jsonb_build_object('helper', %s::text) "
+                                   "WHERE id = %s RETURNING id", (args.kind, args.user)).fetchone()
+            if not row:
+                print(f"пользователя {args.user} нет — сначала команда user")
+                return 1
+        rows = conn.execute("SELECT id, name, settings ->> 'helper' AS h FROM crm.users "
+                            "WHERE settings ? 'helper' ORDER BY id").fetchall()
+    print("помощник: " + (", ".join(f"{r['id']} ({r['name']}) — {r['h']}" for r in rows) or "ни у кого"))
+    return 0
+
+
 def cmd_partner(args) -> int:
     """Партнёр по бизнесу (карта клиентов, dela_0041): видит «общую ситуацию» клиентов и рабочие встречи с итогами.
     Действует только вместе с clients = all и деньгами (команда user). Только из командной строки: сам себя
@@ -725,6 +747,12 @@ def main(argv: list[str] | None = None) -> int:
     fm.add_argument("user", nargs="?", help="кого добавить (или убрать с --off); без него — список")
     fm.add_argument("--off", action="store_true", help="убрать из семьи")
     fm.set_defaults(fn=cmd_family)
+
+    hp = sub.add_parser("helper", help="помощник человека: его фразы с «Д» разбирает помощник, а не Дела")
+    hp.add_argument("user", nargs="?", help="кому поставить помощника (или снять с --off); без него — список")
+    hp.add_argument("--kind", default="fam", choices=["fam"], help="чей помощник: fam — семейный (служба встреч)")
+    hp.add_argument("--off", action="store_true", help="снять помощника: фразы снова раскладывают Дела")
+    hp.set_defaults(fn=cmd_helper)
 
     pt = sub.add_parser("partner", help="партнёр по бизнесу: карта клиентов — общая ситуация и встречи с итогами")
     pt.add_argument("user", nargs="?", help="кого сделать партнёром (или снять с --off); без него — список")

@@ -2178,6 +2178,9 @@ def op_capture_say(conn, user, op):
     have = conn.execute("SELECT * FROM tasks.dictations WHERE id = %s", (did_,)).fetchone()
     if have:
         return {"capture": _result(have)}
+    helper = helper_of(conn, user)
+    if helper:
+        return _to_helper(conn, user, op, text, ref, lane, frm, helper)
     server_now = conn.execute("SELECT now() AS n").fetchone()["n"]
     now = _said_now(op, server_now)
     started = time.monotonic()
@@ -3196,7 +3199,8 @@ def tick(url: str, key: str = "", proxy: str | None = None, ask_fn=None, limit: 
         rows = conn.execute("SELECT id, owner_id, text, at, capture_from, capture_hint, "
                             "coalesce((capture_result ->> 'tries')::int, 0) AS tries, "
                             "coalesce(capture_result ? 'sync_at', false) AS synced FROM tasks.dictations "
-                            "WHERE capture = 'pending' AND coalesce((capture_result ->> 'sync_at')::timestamptz, "
+                            "WHERE capture = 'pending' AND capture_result ->> 'by' IS DISTINCT FROM 'helper' "
+                            "AND coalesce((capture_result ->> 'sync_at')::timestamptz, "
                             "'-infinity') < now() - make_interval(mins => %s) "
                             "AND coalesce((capture_result ->> 'retry_at')::timestamptz, '-infinity') <= now() "
                             "ORDER BY at LIMIT %s",
@@ -3333,9 +3337,140 @@ def view_kuda(conn, user, **_):
     return {"text": (PROMPTS / "kuda-chto.md").read_text(encoding="utf-8")}
 
 
+# ── Помощник человека: фраза — не правилу и не модели Дел, а его помощнику (15.12.2026) ───────────────────────
+
+# Владелец 15.12.2026 про семейного помощника в Telegram (служба встреч на компе): «надо сделать кнопку в правку, которая
+# будет делать ровно то же самое: записывать дела и дальше всё это делать в списке». Помощник раскладывает шире захвата:
+# дела, общие покупки, «попроси Сашу …» в дела владельца, календари, расписание детей, — и живёт в своей службе. Поэтому
+# у человека с помощником (crm.users.settings.helper, команда `helper`) capture.say ничего не раскладывает сам: фраза
+# ложится наговоркой «ждёт помощника» (capture pending, by «helper»), фоновый разбор её не берёт. Служба помощника
+# забирает фразы видом helper_inbox (токеном самого человека: только свои, RLS) и отвечает операцией capture.helper —
+# ответ встаёт итогом захвата, и телефон показывает его той же пилюлей «Д», что строку «куда легло». Пути HTTP новые не
+# нужны: вид и операция — в закрытом списке посредника.
+
+HELPERS = ("fam",)            # settings.helper: «fam» — семейный помощник (служба встреч на компе)
+HELPER_BY = "helper"          # capture_result.by фразы, которая ждёт помощника или им разобрана
+HELPER_WAIT_MAX = 30.0        # долгий опрос helper_inbox?wait= — не дольше (служба помощника — на том же компе)
+HELPER_POLL_SEC = 3.0         # пока ждём — заглянуть в базу хоть так (толчок capture.say может опередить фиксацию)
+HELPER_ANSWER_MAX = 4000
+INBOX_MAX = 10
+_helper_lock = threading.Lock()
+_helper_seq = 0               # толчок долгому опросу: новая фраза помощнику (в памяти процесса — опрос в нём же)
+
+
+def _helper_bump() -> None:
+    global _helper_seq
+    with _helper_lock:
+        _helper_seq += 1
+
+
+def helper_of(conn, user: str) -> str | None:
+    """Чей помощник разбирает фразы человека (crm.users.settings.helper); None — раскладывают правило и модель Дел."""
+    row = conn.execute("SELECT settings ->> 'helper' AS h FROM crm.users WHERE id = %s", (user,)).fetchone()
+    h = row["h"] if row else None
+    return h if h in HELPERS else None
+
+
+def _to_helper(conn, user: str, op: dict, text: str, ref: str, lane: str, frm: str, helper: str) -> dict:
+    """capture.say человека с помощником: наговорка «ждёт помощника», строка «Передал помощнику». lane «rule» (развилка
+    «З» и «сказать» спрашивает правило параллельно себе) — status none: правило Дел здесь молчит, развилка решает сама,
+    и её «дела» придут сюда же с lane auto."""
+    from . import store
+
+    if lane == "rule":
+        return {"capture": {"ref": ref, "status": "none", "text": text}}
+    did_ = REF_PREFIX + ref
+    now = _said_now(op, conn.execute("SELECT now() AS n").fetchone()["n"])
+    hint = str(op.get("hint") or "")[:4000] or None
+    store.op_dictation_add(conn, user, {"dictation": {"id": did_, "text": text, "source": _source(frm)[1],
+                                                       "at": now.isoformat()}})
+    res = {"by": HELPER_BY, "helper": helper, "head": f"Передал помощнику: «{_short(text, 40)}»", "items": [],
+           "from": frm, "at": now.isoformat()}
+    conn.execute("UPDATE tasks.dictations SET capture = 'pending', capture_result = %s, capture_from = %s, "
+                 "capture_hint = %s WHERE id = %s", (Jsonb(res), frm, hint, did_))
+    _helper_bump()
+    log.info("захват → помощник %s (%s, %s): %s", helper, user, frm, _short(text, 60))
+    row = conn.execute("SELECT * FROM tasks.dictations WHERE id = %s", (did_,)).fetchone()
+    return {"capture": _result(row)}
+
+
+def view_helper_inbox(conn, user, **_):
+    """helper_inbox — фразы человека, которые ждут его помощника, старые первыми. Только свои (RLS по dela.user)."""
+    rows = conn.execute(
+        "SELECT id, text, at, capture_from, capture_result ->> 'helper' AS helper FROM tasks.dictations "
+        "WHERE owner_id = %s AND capture = 'pending' AND capture_result ->> 'by' = %s ORDER BY at LIMIT %s",
+        (user, HELPER_BY, INBOX_MAX)).fetchall()
+    return {"inbox": [{"ref": r["id"][len(REF_PREFIX):] if str(r["id"]).startswith(REF_PREFIX) else r["id"],
+                       "text": r["text"], "at": r["at"], "from": r["capture_from"], "helper": r["helper"]}
+                      for r in rows]}
+
+
+async def helper_wait(url: str, user: str, wait: float) -> dict:
+    """helper_inbox?wait=N — долгий опрос службы помощника: есть ждущие — сразу, нет — ждать до N секунд толчка
+    capture.say (и раз в HELPER_POLL_SEC заглянуть в базу). Так фраза уходит помощнику за доли секунды, а служба
+    стучится раз в полминуты, а не каждые три секунды (журнал доступа Дел пишет каждый запрос)."""
+    import anyio
+
+    from . import store
+
+    def inbox() -> dict:
+        return store.view(url, user, "helper_inbox")
+
+    deadline = time.monotonic() + max(0.0, min(float(wait), HELPER_WAIT_MAX))
+    seen = _helper_seq
+    while True:
+        out = await anyio.to_thread.run_sync(inbox)
+        if out["inbox"] or time.monotonic() >= deadline:
+            return out
+        look_at = min(deadline, time.monotonic() + HELPER_POLL_SEC)
+        while time.monotonic() < look_at:
+            await anyio.sleep(0.25)
+            if _helper_seq != seen:
+                seen = _helper_seq
+                await anyio.sleep(0.3)  # толчок — до фиксации операции: дать ей закончиться
+                break
+
+
+def op_capture_helper(conn, user, op):
+    """capture.helper {ref, answer | error} — ответ помощника на фразу: итог захвата для телефона и веба. Ответ —
+    строки помощника как есть: первая — строкой пилюли, все (если их больше одной) — списком по тапу. error — помощник
+    не смог (его словами). Только на свою фразу, которая ждёт помощника; повтор с ответом на уже отвеченную — прежний
+    итог (служба помощника повторяет, если ответ не дошёл)."""
+    from . import store
+
+    ref = _clean_ref(op.get("ref"))
+    did_ = REF_PREFIX + ref
+    row = conn.execute("SELECT * FROM tasks.dictations WHERE id = %s AND owner_id = %s", (did_, user)).fetchone()
+    cur = dict((row or {}).get("capture_result") or {})
+    if not row or cur.get("by") != HELPER_BY:
+        raise store.OpError("помощник: нет такой фразы")
+    if row["capture"] != "pending":
+        return {"capture": _result(row)}
+    answer = str(op.get("answer") or "").strip()[:HELPER_ANSWER_MAX]
+    error = " ".join(str(op.get("error") or "").split())[:500]
+    if not answer and not error:
+        raise store.OpError("помощник: пустой ответ")
+    done_at = conn.execute("SELECT now() AS n").fetchone()["n"].isoformat()
+    if error:
+        res = {**cur, "head": f"Помощник не смог: {error}", "error": error, "items": [], "done_at": done_at}
+        status = "error"
+    else:
+        lines = [x.strip() for x in answer.splitlines() if x.strip()]
+        res = {**cur, "head": lines[0], "answer": answer, "done_at": done_at,
+               "items": [{"bucket": HELPER_BY, "line": x} for x in lines] if len(lines) > 1 else []}
+        status = "model"
+    conn.execute("UPDATE tasks.dictations SET capture = %s, capture_result = %s WHERE id = %s",
+                 (status, Jsonb(store.jsonable(res)), did_))
+    log.info("помощник ответил (%s): %s → %s", user, _short(row["text"], 50), _short(res["head"], 60))
+    row = conn.execute("SELECT * FROM tasks.dictations WHERE id = %s", (did_,)).fetchone()
+    return {"capture": _result(row)}
+
+
 def register(handlers: dict, views: dict) -> None:
     handlers["capture.say"] = op_capture_say
     handlers["capture.move"] = op_capture_move
+    handlers["capture.helper"] = op_capture_helper
     views["capture"] = view_capture
+    views["helper_inbox"] = view_helper_inbox
     views["reminders"] = view_reminders
     views["kuda"] = view_kuda

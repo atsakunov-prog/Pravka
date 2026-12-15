@@ -234,6 +234,9 @@ class Settings(private val context: Context) {
         private val KEY_WAKE_DEAL_MOVED = booleanPreferencesKey("auto_wake_deal_moved_v2")
         /** Правка на диете (22.10.2026) — один раз: [slimOnce]. */
         private val KEY_SLIM_DONE = booleanPreferencesKey("slim_v1_done")
+        /** Помощник человека (15.12.2026, `settings.helper` из `/api/me`) — см. [helperFlow], [setHelper]. */
+        private val KEY_HELPER = stringPreferencesKey("dela_helper")
+        private val KEY_HELPER_D_DONE = booleanPreferencesKey("dela_helper_d_done")
 
         /**
          * Ключи снятых интеграций (12.10.2026: Notion и Google Sheets).
@@ -1204,6 +1207,29 @@ class Settings(private val context: Context) {
     val rEnabledFlow = context.dataStore.data.map { it[KEY_R_ENABLED] ?: true }
     suspend fun setREnabled(value: Boolean) {
         context.dataStore.edit { it[KEY_R_ENABLED] = value }
+    }
+
+    /**
+     * Помощник человека (15.12.2026, `docs/dela.md` «Помощник с «Д»»): `settings.helper` из `/api/me` Дел — «fam»
+     * у того, чьи фразы разбирает семейный помощник (сервер не раскладывает их сам, а отдаёт помощнику, ответ — итогом
+     * захвата). Пусто — помощника нет, «Д» — прежняя. Владелец: «надо сделать кнопку в правку, которая будет делать
+     * ровно то же самое» (что помощник в Telegram).
+     */
+    val helperFlow = context.dataStore.data.map { it[KEY_HELPER].orEmpty() }
+
+    /**
+     * Что сказал сервер о помощнике. Впервые увидев помощника, Правка один раз ставит «Д» на стекло: «Правка на диете»
+     * (22.10.2026, [slimOnce]) убрала её у всех, а у человека с помощником это и есть его кнопка. Дальше тумблер «Д» —
+     * снова слово человека: убрал — не возвращаем.
+     */
+    suspend fun setHelper(value: String) {
+        context.dataStore.edit { p ->
+            if (p[KEY_HELPER].orEmpty() != value) p[KEY_HELPER] = value
+            if (value.isNotBlank() && p[KEY_HELPER_D_DONE] != true) {
+                p[KEY_HELPER_D_DONE] = true
+                p[KEY_R_ENABLED] = true
+            }
+        }
     }
 
     // Деньги: кнопка «₽» на экране (23.09.2026). Включена с завода — владелец
