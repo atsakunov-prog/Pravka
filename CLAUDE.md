@@ -350,7 +350,9 @@ APK `ru.zf.slushalka`. Живёт в ветке **`slushalka`** репозито
     «прочитано» — `AppState.setShelved/setFinished`; удалить из
     библиотеки — `AppState.removeFromLibrary`: заказ `REMOVE_ORDER` в папке
     книги на сервере, полка прячет сразу по `removed.json`; сверка с
-    `removed: true` — книгу удалили, в карточке строка), плеер, читалка — разрезана
+    `removed: true` — книгу удалили, в карточке строка; «В рекомендации» (17.12.2026) —
+    `AppState.recommend`: заказ `REC_ORDER` в папке книги, номер и «почему» — `ServerBook.rec`
+    из `rec` оглавления, до ответа сервера карточка верит `recPending`), плеер, читалка — разрезана
     по файлам: `ReaderScreen.kt` (экран, состояние, плашки и листы),
     `ReaderType.kt` (бумага, шрифты, типограф, краска в строке `litText`),
     `ReaderScroll.kt` (лента), `ReaderPages.kt` (страницы, колонтитулы, поля:

@@ -164,4 +164,21 @@ class ServerLibraryTest {
         assertEquals("Основание", idx.books[1].series)
         assertEquals("2", idx.books[1].seriesNum)
     }
+
+    @Test
+    fun recommendationFromIndex() {
+        // `rec` кладёт сервер книгам серии «Рекомендации» (17.12.2026); «почему» бывает пустым.
+        val idx = ServerLibrary.parse(
+            """{"books": [
+                {"folder": "А", "series": "Рекомендации", "series_index": 7, "rec": {"n": 7, "why": " Смута глазами Акунина "}},
+                {"folder": "Б", "rec": {"n": 2, "why": ""}},
+                {"folder": "В", "rec": {"n": 3, "why": null}},
+                {"folder": "Г"}
+            ]}"""
+        )
+        assertEquals(ServerLibrary.Rec(7, "Смута глазами Акунина"), idx.books[0].rec)
+        assertEquals(ServerLibrary.Rec(2, ""), idx.books[1].rec)
+        assertEquals(ServerLibrary.Rec(3, ""), idx.books[2].rec)
+        assertNull(idx.books[3].rec)
+    }
 }

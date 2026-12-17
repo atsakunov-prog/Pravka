@@ -46,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -127,6 +128,12 @@ internal fun BookCard(
     val st = app.state.stateOf(book.id)
     val c = MaterialTheme.colorScheme
     var askRemove by remember { mutableStateOf(false) }
+    var askRec by remember { mutableStateOf(false) }
+    // «Рекомендации»: заказ в пути главнее оглавления - нажал и сразу видишь, что вышло.
+    val recPending by app.state.recPending.collectAsState()
+    val recWait = server?.let { recPending[ru.zf.slushalka.data.ServerLibrary.folderKey(it.folder)] }
+    val inRec = recWait?.on ?: (server?.rec != null)
+    val recWhy = recWait?.why ?: server?.rec?.why.orEmpty()
     androidx.activity.compose.BackHandler(onBack = onBack)
     // Книгу без записи читает голос сервера: пусть он просыпается уже сейчас,
     // пока смотрят карточку, а не по нажатию «Слушать» (06.12.2026).
@@ -390,6 +397,13 @@ internal fun BookCard(
                 onGuide?.let { Action(Glyphs.MenuBook, "Справочник", "главы, герои, места, идеи, цитаты, пересказы", it) },
                 onTalk?.let { Action(Glyphs.Forum, "Поговорить о книге", "темы от Claude, как после книжного клуба", it) },
                 series?.let { s -> Action(Glyphs.LibraryBooks, "Вся серия", "«${s.name}» на полке по номерам") { onSeries(s.name) } },
+                // В «Рекомендации» - только книга библиотеки: правда серии на сервере (17.12.2026).
+                server?.let {
+                    val n = server.rec?.n?.takeIf { recWait == null && it > 0 }
+                    if (inRec) Action(Glyphs.Bookmark, "В рекомендациях" + (n?.let { " · $it" } ?: ""),
+                        if (recWait != null) "сервер ставит в серию - через минуту" else "поменять «почему советую» или убрать") { askRec = true }
+                    else Action(Glyphs.BookmarkBorder, "В рекомендации", "в серию «Рекомендации» с абзацем «почему советую» для всей семьи") { askRec = true }
+                },
                 onShelve?.let {
                     if (progress.later) Action(Glyphs.History, "Вернуть в «Читаю сейчас»", "без чтения уйдёт снова через пару дней", it)
                     else Action(Glyphs.Bedtime, "Отложить", "уйдёт из «Читаю сейчас», вернётся, когда откроешь", it)
@@ -487,6 +501,49 @@ internal fun BookCard(
                 }
             },
             dismissButton = { TextButton(onClick = { askRemove = false }) { Text("Оставить") } },
+        )
+    }
+
+    if (askRec && server != null) {
+        var why by remember { mutableStateOf(recWhy) }
+        AlertDialog(
+            onDismissRequest = { askRec = false },
+            title = { Text(if (inRec) "В рекомендациях" else "В рекомендации") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        if (inRec) "«${book.title}» уже в серии «Рекомендации». Можно поменять, почему советуешь, или убрать " +
+                            "книгу из серии - номера остальных сдвинутся."
+                        else "«${book.title}» встанет в конец серии «Рекомендации» на всех устройствах семьи.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = why,
+                        onValueChange = { why = it.take(AppState.REC_MAX) },
+                        label = { Text("Почему советую") },
+                        placeholder = { Text("Можно пусто") },
+                        supportingText = { Text("Абзац наверху описания книги, его видят все") },
+                        minLines = 3,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (inRec) {
+                        TextButton(
+                            onClick = { askRec = false; app.state.recommend(book, on = false, why = "") },
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text("Убрать из рекомендаций", color = c.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { askRec = false; app.state.recommend(book, on = true, why = why) }) {
+                    Text(if (inRec) "Сохранить" else "Добавить")
+                }
+            },
+            dismissButton = { TextButton(onClick = { askRec = false }) { Text("Отмена") } },
         )
     }
 }

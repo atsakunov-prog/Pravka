@@ -88,6 +88,11 @@ class ServerLibrary(
          * нескачанной книги, кроме оглавления, о ней взять нечего. Пусто - нет.
          */
         val about: String = "",
+        /**
+         * Книга в серии «Рекомендации» (`rec` оглавления, 17.12.2026): номер в серии и «почему советую»
+         * как есть - для кнопки в карточке; null - не в серии. Правда - `state\why.json` сервера.
+         */
+        val rec: Rec? = null,
     ) {
         val audioBytes: Long get() = audio.sumOf { it.size }
 
@@ -119,6 +124,9 @@ class ServerLibrary(
         /** Озвучена нейросетью на сервере: в папке лежит [MACHINE_MARK] (см. NightVoice). */
         val machineVoiced: Boolean get() = other.any { it.path == MACHINE_MARK }
     }
+
+    /** Место книги в «Рекомендациях»: номер и абзац «почему советую» (может быть пустым). */
+    data class Rec(val n: Int, val why: String)
 
     data class Index(
         val generated: String,
@@ -353,6 +361,7 @@ class ServerLibrary(
                     tags = b.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.optString(it).trim() } }
                         ?.filter { it.isNotBlank() }.orEmpty(),
                     about = b.optString("about").trim().takeIf { !b.isNull("about") }.orEmpty(),
+                    rec = b.optJSONObject("rec")?.let { r -> Rec(r.optInt("n"), r.optString("why").trim().takeIf { !r.isNull("why") }.orEmpty()) },
                 ).let { book -> seriesOf(b)?.let { (name, num) -> book.copy(series = name, seriesNum = num) } ?: book }
             }
             return Index(

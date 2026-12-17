@@ -173,6 +173,67 @@ class AppState(private val app: SlushalkaApp) {
         }
     }
 
+    // ------------------------------------------------ «Рекомендации» (17.12.2026)
+
+    /** Заказ «В рекомендации» / «Убрать», которого оглавление ещё не показало. */
+    data class RecPending(val on: Boolean, val why: String, val at: Long)
+
+    private val _recPending = MutableStateFlow<Map<String, RecPending>>(emptyMap())
+
+    /** Ключ папки ([ru.zf.slushalka.data.ServerLibrary.folderKey]) → заказ в пути: карточка показывает его сразу. */
+    val recPending: StateFlow<Map<String, RecPending>> = _recPending
+
+    /**
+     * Книгу - в серию «Рекомендации» на сервере или убрать оттуда (владелец, 17.12.2026:
+     * «давай мне возможность добавлять книги в Рекомендации»). Заказ файлом в папке книги, как у
+     * удаления: сервер в своём проходе (до 20 секунд) пишет `why.json`, ставит книгу в конец серии и
+     * пересобирает оглавление; [why] - абзац «Почему советую» наверху описания, его видят все.
+     * Пока оглавление не догнало, карточка верит заказу ([recPending]).
+     */
+    fun recommend(book: Book, on: Boolean, why: String) {
+        val index = app.server.index.value
+        val sb = index?.byFolder(book.folderName)
+        if (index == null || sb == null) {
+            _notice.value = "Этой книги нет в библиотеке на сервере"
+            return
+        }
+        val text = why.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").take(REC_MAX)
+        app.scope.launch {
+            val p = prefs.value
+            val at = System.currentTimeMillis()
+            val body = org.json.JSONObject()
+                .put("on", on)
+                .put("why", text)
+                .put("by", p.profile)
+                .put("device", p.device)
+                .put("at", at)
+                .toString()
+            val ok = withContext(Dispatchers.IO) {
+                app.cloud.putTextAtomic("${index.dirOf(sb)}/$REC_ORDER", body).isSuccess
+            }
+            if (!ok) {
+                _notice.value = "Не вышло: библиотека не ответила - попробуй, когда будет связь"
+                return@launch
+            }
+            val key = ru.zf.slushalka.data.ServerLibrary.folderKey(sb.folder)
+            _recPending.value = _recPending.value + (key to RecPending(on, text, at))
+            _notice.value = when {
+                !on -> "«${book.title}» убрана из «Рекомендаций»"
+                sb.rec != null -> "Сохранено: «Почему советую» обновится через минуту"
+                else -> "«${book.title}» - в «Рекомендациях»: в конце серии через минуту"
+            }
+            // Сервер берёт заказ в проходе и пересобирает оглавление - потом его и забираем.
+            for (wait in longArrayOf(25_000L, 20_000L, 30_000L, 60_000L)) {
+                kotlinx.coroutines.delay(wait)
+                app.server.refresh()
+                val fresh = app.server.index.value?.byFolder(sb.folder) ?: break
+                if (if (on) fresh.rec?.why == text else fresh.rec == null) break
+            }
+            // Снимаем только свой заказ: за это время могли нажать ещё раз.
+            if (_recPending.value[key]?.at == at) _recPending.value = _recPending.value - key
+        }
+    }
+
     /** Что из удалённого ещё не ушло с сервера: полка это прячет. */
     private fun pendingRemovals(index: ru.zf.slushalka.data.ServerLibrary.Index?): Set<String> {
         val now = System.currentTimeMillis()
@@ -1721,6 +1782,12 @@ class AppState(private val app: SlushalkaApp) {
     companion object {
         /** Заказ «удалить из библиотеки» в папке книги на сервере (booksorter\removejob.py). */
         const val REMOVE_ORDER = "слушалка-удалить.заказ.json"
+
+        /** Заказ «В рекомендации» / «Убрать» (сервер: `booksorter\recommend.py`, `poll`). */
+        const val REC_ORDER = "слушалка-рекомендации.заказ.json"
+
+        /** «Почему советую» не длиннее - столько же режет сервер (`recommend.MAX_WHY`). */
+        const val REC_MAX = 600
 
         /** Сколько записи расшифровывать для сверки: шести секунд хватает на
          * полтора десятка слов, а распознаётся такой кусок за секунду-другую. */
